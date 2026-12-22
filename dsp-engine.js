@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const {normalize}=YMSettings;
+  const {normalize,EQ_FREQUENCIES}=YMSettings;
   const LOFI={
     study:{hp:65,lp:5500,low:1.8,mid:0,high:-3,drive:.05,wet:.08,noise:"off"},
     vinyl:{hp:85,lp:3600,low:3,mid:1.5,high:-6,drive:.20,wet:.13,noise:"vinyl"},
@@ -57,12 +57,16 @@
     const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-2;limiter.knee.value=0;limiter.ratio.value=18;limiter.attack.value=.003;limiter.release.value=.10;
     const noiseFilter=filter("lowpass",5200),noiseGain=gain(0);
     source.connect(input);
-    input.connect(bypass);bypass.connect(output);
+    const mix=gain(1),eqDry=gain(1),eqWet=gain(0),eqPre=gain(1);
+    input.connect(bypass);bypass.connect(mix);
     input.connect(pre);pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
     comp.connect(direct);direct.connect(pan);comp.connect(rev);rev.connect(wet);wet.connect(pan);
     noiseFilter.connect(noiseGain);noiseGain.connect(pan);
     osc.connect(depth);depth.connect(pan.pan);osc.start();
-    pan.connect(limiter);limiter.connect(effect);effect.connect(output);const master=gain(1);output.connect(master);master.connect(ctx.destination);
+    pan.connect(limiter);limiter.connect(effect);effect.connect(mix);
+    const eqFilters=EQ_FREQUENCIES.map(hz=>filter("peaking",Math.min(hz,ctx.sampleRate*.45),1.4));
+    mix.connect(eqDry);eqDry.connect(output);mix.connect(eqPre);let tail=eqPre;for(const band of eqFilters){tail.connect(band);tail=band}tail.connect(eqWet);eqWet.connect(output);
+    const master=gain(1);output.connect(master);master.connect(ctx.destination);
     const inBuffer=new Float32Array(input.fftSize),outBuffer=new Float32Array(output.fftSize);
     const inSpectrum=new Float32Array(input.fftSize/2),outSpectrum=new Float32Array(output.fftSize/2);
     function bassRatio(node,buffer){
@@ -99,10 +103,14 @@
       const next=normalize(value);
       if(JSON.stringify(next)===JSON.stringify(config)&&appliedRevision)return;
       const enteringRandom=next.effect==="lofi"&&next.lofiStyle==="random"&&(config.effect!=="lofi"||config.lofiStyle!=="random");
-      const volumeOnly=appliedRevision&&Object.keys(next).every(k=>k==="tabVolume"||next[k]===config[k]);
+      const volumeOnly=appliedRevision&&Object.keys(next).every(k=>k==="tabVolume"||JSON.stringify(next[k])===JSON.stringify(config[k]));
       config=next;
       set(master.gain,config.tabVolume,.025);
       if(volumeOnly)return;
+      const eqActive=config.eqEnabled&&config.eqBands.some(v=>v!==0);
+      eqFilters.forEach((band,i)=>set(band.gain,config.eqBands[i]));
+      set(eqPre.gain,Math.pow(10,-Math.max(0,...config.eqBands)/20));
+      set(eqDry.gain,eqActive?0:1);set(eqWet.gain,eqActive?1:0);
       if(config.effect==="lofi"&&config.lofiStyle==="random"){
         if(enteringRandom){style=chooseStyle();randomAt=ctx.currentTime+18+Math.random()*17}
       }else{style=config.lofiStyle==="random"?"rainy":config.lofiStyle;randomAt=0}
@@ -120,12 +128,12 @@
       }
       let bassDeltaDb=null;
       if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
-      return {context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,bypass:params.bypass,input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+      return {context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
     }
     function dispose(){
       if(disposed)return;disposed=true;
       try{osc.stop()}catch{};if(noiseSource)try{noiseSource.stop()}catch{};
-      for(const node of [source,input,output,master,bypass,effect,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
+      for(const node of [source,input,output,master,mix,eqDry,eqWet,eqPre,...eqFilters,bypass,effect,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
     }
     apply(config);
     return {apply,tick,dispose};
