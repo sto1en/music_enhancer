@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 $root = "D:\projects\music_enhancer"
 $tray = Join-Path $root "tools\tray.ps1"
 $name = "MusicEnhancerDev"
