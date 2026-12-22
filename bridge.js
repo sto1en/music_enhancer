@@ -13,5 +13,8 @@
     lastReport=Date.now();
     chrome.runtime.sendMessage({target:"YM_WORKER",type:"RATE_REPORT",status:s}).catch(()=>{});
   });
-  setInterval(()=>{if(loaded)send()},2000);
+  // Retry initial delivery only until the MAIN controller acknowledges it.
+  let acknowledged=false;
+  window.addEventListener("message",e=>{if(e.source===window&&e.data?.type==="YM_V5_RATE_STATUS"&&e.data.status?.version==="5.0.1")acknowledged=true});
+  setInterval(()=>{if(loaded&&!acknowledged)send()},2000);
 })();

@@ -21,7 +21,7 @@
   function pitch(el,value){
     const key=pitchKey||["preservesPitch","webkitPreservesPitch","mozPreservesPitch"].find(k=>k in el);
     if(!key)return;
-    try{if(pitchDesc?.set)pitchDesc.set.call(el,value);else if(el[key]!==value)el[key]=value}catch{}
+    try{if(el[key]===value)return;if(pitchDesc?.set)pitchDesc.set.call(el,value);else el[key]=value}catch{}
   }
   function readPitch(el){try{return pitchKey?el[pitchKey]:el.preservesPitch??el.webkitPreservesPitch??el.mozPreservesPitch??null}catch{return null}}
   function apply(el){
@@ -32,7 +32,6 @@
       // Same independent native playbackRate and pitch path as working v4.10.1.
       // Set pitch separately: an unsupported defaultPlaybackRate must not abort it.
       pitch(el,target.pitch);
-      try{if(def?.set&&def?.get&&def.get.call(el)!==target.rate)def.set.call(el,target.rate)}catch{}
       try{if(rate.get.call(el)!==target.rate)rate.set.call(el,target.rate)}catch{}
     }else if(remembered.has(el)){
       const prev=remembered.get(el);remembered.delete(el);
@@ -104,6 +103,7 @@
     const next=normalize(value);
     if(next.effect!==config.effect||next.manualRate!==config.manualRate||next.manualPitch!==config.manualPitch)
       for(const el of seen)samples.delete(el);
+    if(ready&&JSON.stringify(next)===JSON.stringify(config))return report();
     config=next;ready=true;scan();for(const el of seen)apply(el);return report();
   }
   window.__YM_RATE_V5__=true;
