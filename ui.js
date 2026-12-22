@@ -89,7 +89,23 @@
    const db=signal?.db;$(label).textContent=Number.isFinite(db)?db<=-120?"—∞ dB":db.toFixed(1)+" dB":"—";
    $(id).value=Number.isFinite(db)?Math.max(0,Math.min(1,(db+65)/65)):0;
  }
+ const visualPanel=$("visualPanel"),canvas=$("spectrumCanvas");
+ if(visualPanel){
+   const sections=[...document.querySelectorAll("main > section")].filter(s=>s!==visualPanel&&!s.classList.contains("capture"));
+   function tab(visual){visualPanel.hidden=!visual;sections.forEach(s=>s.hidden=visual);for(const [id,active] of [["soundTab",!visual],["visualTab",visual]]){$(id).classList.toggle("active",active);$(id).setAttribute("aria-pressed",String(active))}paintSpectrum()}
+   $("soundTab").onclick=()=>tab(false);$("visualTab").onclick=()=>tab(true);
+ }
+ function paintSpectrum(){
+   if(!canvas||visualPanel.hidden)return;
+   const d=status.diagnostics,values=Array.isArray(d?.spectrum)&&status.tabId!=null&&d.hasSignal?d.spectrum:[];
+   $("visualStatus").textContent=values.length?"Обработанный сигнал":status.tabId!=null?"Ожидается звук":"Подключите звук вкладки через значок расширения.";
+   const ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+   ctx.strokeStyle="#393249";for(let i=1;i<5;i++){ctx.beginPath();ctx.moveTo(0,h*i/5);ctx.lineTo(w,h*i/5);ctx.stroke()}
+   const gradient=ctx.createLinearGradient(0,h,0,0);gradient.addColorStop(0,"#7952cc");gradient.addColorStop(1,"#69e7c0");ctx.fillStyle=gradient;
+   for(let i=0;i<48;i++){const v=Math.max(0,Math.min(1,Number(values[i])||0)),bh=Math.max(2,v*(h-8));ctx.fillRect(i*w/48+2,h-bh,w/48-4,bh)}
+ }
  function paintStatus(){
+   paintSpectrum();
    const states={idle:"Захват отключён",starting:"Подключение…",stopping:"Остановка захвата…",active:"DSP обрабатывает звук",bypass:"Подключено · без фильтров",waiting:"Ожидается звук",suspended:"AudioContext приостановлен",error:"Ошибка подключения"};
    $("status").textContent=busy?"Выполняется подключение…":states[status.state]||"Неизвестный статус";
    $("dot").className="dot "+(status.state==="active"||status.state==="bypass"?"active":status.state==="error"?"error":status.state==="idle"?"":"waiting");

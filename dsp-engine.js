@@ -120,6 +120,16 @@
       }else{style=config.lofiStyle==="random"?"rainy":config.lofiStyle;randomAt=0}
       tune();
     }
+    function spectrum(){
+      if(typeof output.getFloatFrequencyData!=="function")return [];
+      output.getFloatFrequencyData(outSpectrum);
+      return Array.from({length:48},(_,i)=>{
+        const lo=Math.max(1,Math.floor(30*Math.pow(16000/30,i/48)*output.fftSize/ctx.sampleRate));
+        const hi=Math.min(outSpectrum.length,Math.max(lo+1,Math.ceil(30*Math.pow(16000/30,(i+1)/48)*output.fftSize/ctx.sampleRate)));
+        let peak=-100;for(let j=lo;j<hi;j++)if(Number.isFinite(outSpectrum[j]))peak=Math.max(peak,outSpectrum[j]);
+        return Math.max(0,Math.min(1,(peak+90)/70));
+      });
+    }
     function tick(){
       if(disposed)return null;
       lastInput=stats(input,inBuffer);lastOutput=stats(output,outBuffer);
@@ -132,7 +142,7 @@
       }
       let bassDeltaDb=null;
       if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
-      return {context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
     }
     function dispose(){
       if(disposed)return;disposed=true;
