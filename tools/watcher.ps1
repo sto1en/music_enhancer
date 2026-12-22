@@ -328,7 +328,7 @@ function Do-Update([string]$reason) {
   if ($reload.ok) {
     Write-Log "Extension reload OK: $($reload | ConvertTo-Json -Compress)"
     $state.extensionReload = "ok @ $(Get-Date -Format 'HH:mm:ss')"
-    if ($reload.extensionId) { $state.extensionId = $reload.extensionId }
+    if ($reload.extensionId) { $state | Add-Member -NotePropertyName extensionId -NotePropertyValue $reload.extensionId -Force }
     $state.lastError = ""
   } else {
     $msg = "Extension reload failed: $($reload | ConvertTo-Json -Compress). Build updated on disk; reload Edge extension manually."
@@ -373,7 +373,7 @@ function Do-Stable {
   $state.status = if ($reload.ok) { "stable build active" } else { "stable on disk (reload pending)" }
   $state.extensionReload = if ($reload.ok) { "ok @ $(Get-Date -Format 'HH:mm:ss')" } else { "failed @ $(Get-Date -Format 'HH:mm:ss')" }
   $state.lastUpdate = (Get-Date -Format "o")
-  if ($reload.extensionId) { $state.extensionId = $reload.extensionId }
+  if ($reload.extensionId) { $state | Add-Member -NotePropertyName extensionId -NotePropertyValue $reload.extensionId -Force }
   Save-State $state
   Write-Log "Stable build activated."
 }
