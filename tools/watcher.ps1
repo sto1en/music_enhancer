@@ -92,12 +92,16 @@ function Invoke-NpmCheck {
 function Copy-Build([string]$target) {
   if (Test-Path $target) { Remove-Item -Path $target -Recurse -Force }
   New-Item -ItemType Directory -Path $target -Force | Out-Null
-  $exclude = @('.git','.github','.dev-build','.stable-build','.edge-dev-profile','tools','node_modules','.gitignore')
+  $exclude = @('.git','.github','.dev-build','.dev-build.bak','.dev-build.pre-stable','.stable-build','.edge-dev-profile','tools','node_modules','.gitignore')
   Get-ChildItem -Path $repo -Force | Where-Object { $exclude -notcontains $_.Name } | ForEach-Object {
     Copy-Item -Path $_.FullName -Destination (Join-Path $target $_.Name) -Recurse -Force
   }
   # dev-only marker
   '{"dev":true,"builtAt":"' + (Get-Date -Format "o") + '"}' | Set-Content -Path (Join-Path $target ".dev-build.json") -Encoding UTF8
+  $manifestPath = Join-Path $target "manifest.json"
+  $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+  if ($manifest.permissions -notcontains "alarms") { $manifest.permissions += "alarms" }
+  $manifest | ConvertTo-Json -Depth 20 | Set-Content $manifestPath -Encoding UTF8
   # patch service worker in build only (dev reload hook)
   $sw = Join-Path $target "service-worker.js"
   if (Test-Path $sw) {
@@ -107,6 +111,29 @@ function Copy-Build([string]$target) {
 // --- DEV-ONLY RELOAD HOOK (not in stable source) ---
 try {
   self.__ME_DEV__ = true;
+  const devMarker = async () => {
+    const response = await fetch(chrome.runtime.getURL(".dev-build.json"), {cache:"no-store"});
+    if (!response.ok) throw new Error("Dev marker unavailable");
+    return (await response.json()).builtAt;
+  };
+  let loadedBuild = null;
+  const initDevBuild = (async () => {
+    const saved = await chrome.storage.local.get("meDevLoadedBuild");
+    loadedBuild = saved.meDevLoadedBuild || await devMarker();
+    await chrome.storage.local.set({meDevLoadedBuild:loadedBuild});
+  })().catch(()=>{});
+  chrome.alarms.onAlarm.addListener(async alarm => {
+    if (alarm.name !== "me-dev-update") return;
+    try {
+      await initDevBuild;
+      const next = await devMarker();
+      if (loadedBuild && next && next !== loadedBuild) {
+        await chrome.storage.local.set({meDevLoadedBuild:next});
+        chrome.runtime.reload();
+      }
+    } catch (_) {}
+  });
+  chrome.alarms.create("me-dev-update", {periodInMinutes:0.5});
   self.__meReinjectMusicTabs = async function __meReinjectMusicTabs() {
     try {
       const tabs = await chrome.tabs.query({url:["https://music.yandex.ru/*","https://music.yandex.by/*","https://music.yandex.kz/*","https://music.yandex.com/*","https://music.yandex.uz/*","https://music.yandex.tm/*","https://music.yandex.tj/*","https://music.yandex.kg/*","https://music.yandex.az/*","https://music.yandex.ge/*","https://music.yandex.am/*","https://music.yandex.md/*","https://music.yandex.ee/*","https://music.yandex.lt/*","https://music.yandex.lv/*","https://music.yandex.pl/*","https://music.yandex.fr/*","https://music.yandex.co.il/*","https://music.yandex.com.tr/*","https://music.yandex.uz/*","https://vk.com/*","https://vk.ru/*","https://www.youtube.com/*","https://music.youtube.com/*","https://open.spotify.com/*","https://soundcloud.com/*","https://*.bandcamp.com/*","https://music.apple.com/*","https://www.deezer.com/*"]});
@@ -379,8 +406,6 @@ if (!(Test-Path (Join-Path $devBuild "manifest.json"))) {
 } else {
   $state = Read-State
   $state.version = Get-RepoVersion
-  $state.lastCommit = Get-HeadCommit
-  $state.lastCommitTime = Get-HeadCommitTime
   if (-not $state.status) { $state.status = "watching" }
   Save-State $state
 }
@@ -414,7 +439,7 @@ while ($true) {
       # check remote
       $remote = Get-RemoteHead
       $local = Get-HeadCommitFull
-      if ($remote -and $local -and $remote -ne $local) {
+      if ($remote -and $local -and ($remote -ne $local -or ($state.buildMode -eq 'dev' -and $state.lastCommit -ne (Get-HeadCommit)))) {
         Write-Log "New remote commit detected: $local -> $remote"
         Do-Update "remote change"
       } else {
