@@ -190,10 +190,13 @@ function Ensure-StableSnapshot {
 function Get-RemoteHead {
   Push-Location $repo
   try {
-    git fetch origin $branch 2>&1 | Out-Null
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    git fetch origin $branch 2>$null | Out-Null
+    $ErrorActionPreference = $prev
     $remote = (git rev-parse "origin/$branch" 2>$null).Trim()
+    if ($LASTEXITCODE -ne 0) { return "" }
     return $remote
-  } catch { return "" } finally { Pop-Location }
+  } catch { return "" } finally { $ErrorActionPreference = "Stop"; Pop-Location }
 }
 
 function Do-Update([string]$reason) {
@@ -217,18 +220,27 @@ function Do-Update([string]$reason) {
   Push-Location $repo
   try {
     $before = (git rev-parse HEAD 2>$null).Trim()
-    git fetch origin $branch 2>&1 | Out-Null
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    git fetch origin $branch 2>$null | Out-Null
+    $fetchCode = $LASTEXITCODE
+    $ErrorActionPreference = $prev
     $remoteRef = "origin/$branch"
+    $prev2 = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     $remoteExists = git rev-parse --verify $remoteRef 2>$null
-    if ($LASTEXITCODE -ne 0) {
-      Write-Log "Remote branch $remoteRef not found. Using local $branch."
+    $verifyCode = $LASTEXITCODE
+    $ErrorActionPreference = $prev2
+    if ($verifyCode -ne 0) {
+      Write-Log "Remote branch $remoteRef not found (fetch exit $fetchCode). Using local $branch."
     } else {
       $local = (git rev-parse HEAD 2>$null).Trim()
       $remote = (git rev-parse $remoteRef 2>$null).Trim()
       if ($local -ne $remote) {
         # fast-forward only
-        git merge --ff-only $remoteRef 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
+        $prev3 = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        git merge --ff-only $remoteRef 2>$null | Out-Null
+        $mergeCode = $LASTEXITCODE
+        $ErrorActionPreference = $prev3
+        if ($mergeCode -ne 0) {
           $msg = "Cannot fast-forward $branch to $remoteRef (diverged?). Update skipped."
           Write-Log $msg
           $state.status = "blocked: diverged"
@@ -241,7 +253,7 @@ function Do-Update([string]$reason) {
         Write-Log "No new commits on $remoteRef."
       }
     }
-  } finally { Pop-Location }
+  } finally { $ErrorActionPreference = "Stop"; Pop-Location }
 
   # run checks
   $state.status = "testing"
@@ -427,4 +439,5 @@ while ($true) {
   }
   Start-Sleep -Seconds $poll
 }
+
 
