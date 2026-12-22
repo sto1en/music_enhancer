@@ -1,0 +1,11 @@
+{
+  "name": "music-enhancer-edge",
+  "private": true,
+  "version": "5.0.8",
+  "description": "Audio effects for browser tabs in Microsoft Edge (Manifest V3)",
+  "scripts": {
+    "test": "node tests/regression.cjs",
+    "check": "node --check settings.js && node --check bridge.js && node --check main-world.js && node --check service-worker.js && node --check offscreen.js && node --check dsp-engine.js && node --check ui.js && node --check selftest.js && npm test"
+  },
+  "engines": { "node": ">=20" }
+}

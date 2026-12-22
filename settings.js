@@ -1,0 +1,27 @@
+(() => {
+  "use strict";
+  const KEY = "ymEnhancerSettingsV5";
+  const PROFILES = Object.freeze({
+    off: {name:"Оригинал",rate:1,pitch:true,dsp:false},
+    nightcore: {name:"Nightcore",rate:1.30,pitch:false,dsp:false},
+    slowed: {name:"Slowed + Reverb",rate:.80,pitch:false,dsp:true},
+    lofi: {name:"Lo-Fi",rate:1,pitch:true,dsp:true},
+    bass: {name:"Bass Boost",rate:1,pitch:true,dsp:true},
+    spatial: {name:"8D Audio",rate:1,pitch:true,dsp:true},
+    telephone: {name:"Тест: телефон",rate:1,pitch:true,dsp:true},
+    manual: {name:"Своя скорость",rate:1,pitch:true,dsp:false}
+  });
+  const DEFAULTS = Object.freeze({effect:"off",intensity:.80,lofiStyle:"rainy",ambience:.25,orbitPeriod:7,manualRate:1,manualPitch:true,bassStrength:1,tabVolume:1});
+  const clamp=(n,min,max,fallback)=>typeof n==="number"&&Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback;
+  function normalize(value={}){
+    const v=value&&typeof value==="object"?value:{};
+    const effect=Object.hasOwn(PROFILES,v.effect)?v.effect:"off";
+    return {effect, intensity:clamp(v.intensity,0,1,.8),
+      lofiStyle:["study","vinyl","rainy","random"].includes(v.lofiStyle)?v.lofiStyle:"rainy",
+      ambience:clamp(v.ambience,0,1,.25),orbitPeriod:clamp(v.orbitPeriod,3,14,7),
+      manualRate:clamp(v.manualRate,.5,2,1),manualPitch:v.manualPitch!==false,bassStrength:clamp(v.bassStrength,0,3,1),tabVolume:clamp(v.tabVolume,0,1.5,1)};
+  }
+  function playback(v){const c=normalize(v),p=PROFILES[c.effect];return c.effect==="manual"?{rate:c.manualRate,pitch:c.manualPitch,managed:true}:{rate:p.rate,pitch:p.pitch,managed:c.effect!=="off"}}
+  function isMusic(url){try{const u=new URL(url);return ["https:","http:"].includes(u.protocol)}catch{return false}}
+  globalThis.YMSettings=Object.freeze({KEY,PROFILES,DEFAULTS,normalize,playback,isMusic});
+})();

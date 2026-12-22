@@ -1,0 +1,134 @@
+(() => {
+  "use strict";
+  const {normalize}=YMSettings;
+  const LOFI={
+    study:{hp:65,lp:5500,low:1.8,mid:0,high:-3,drive:.05,wet:.08,noise:"off"},
+    vinyl:{hp:85,lp:3600,low:3,mid:1.5,high:-6,drive:.20,wet:.13,noise:"vinyl"},
+    rainy:{hp:65,lp:4500,low:2,mid:-1,high:-4,drive:.09,wet:.23,noise:"rain"}
+  };
+  function profileParameters(settings,actualStyle){
+    const c=normalize(settings),i=c.intensity;
+    const p={bypass:true,hp:20,lp:22000,low:0,lowHz:105,mid:0,midHz:1200,midQ:.9,high:0,drive:0,wet:0,pan:0,period:c.orbitPeriod,noise:"off",noiseLevel:0,preamp:1,comp:0};
+    if(!i)return p;
+    if(c.effect==="telephone")Object.assign(p,{bypass:false,hp:480,lp:2800,mid:5,high:-4,low:-8,preamp:.8,comp:.15});
+    if(c.effect==="slowed")Object.assign(p,{bypass:false,lp:17500-i*7000,low:i*2,high:-i*2.5,wet:.47*i,preamp:.92,comp:.12});
+    if(c.effect==="bass"&&c.bassStrength>0){const b=i*c.bassStrength;Object.assign(p,{bypass:false,hp:28,low:Math.min(36,18*b),lowHz:190,mid:Math.min(10,5*b),midHz:115,midQ:.85,high:-1*i,preamp:Math.pow(10,-Math.min(18,7*b)/20),comp:0});}
+    if(c.effect==="spatial")Object.assign(p,{bypass:false,pan:Math.min(1,i*1.25),wet:0,preamp:1});
+    if(c.effect==="lofi"){
+      const s=LOFI[actualStyle||c.lofiStyle]||LOFI.rainy;
+      Object.assign(p,{bypass:false,hp:20+(s.hp-20)*i,lp:22000+(s.lp-22000)*i,low:s.low*i,mid:s.mid*i,high:s.high*i,drive:s.drive*i,wet:s.wet*i,noise:s.noise,noiseLevel:c.ambience*i,preamp:.85,comp:.38*i});
+    }
+    return p;
+  }
+  function randomGenerator(seed=0x5acf3a21){return ()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}}
+  function impulse(ctx){
+    const rate=ctx.sampleRate,len=Math.floor(rate*2.6),b=ctx.createBuffer(2,len,rate),rnd=randomGenerator();
+    for(let c=0;c<2;c++){const a=b.getChannelData(c);let smooth=0;
+      for(let j=0;j<len;j++){const t=j/rate,white=rnd()*2-1;smooth=.72*smooth+.28*white;a[j]=t<.022?0:(smooth*.65+white*.35)*Math.exp(-t*2.7);}
+    }
+    return b;
+  }
+  function noiseBuffer(ctx,style){
+    const rate=ctx.sampleRate,len=rate*10,b=ctx.createBuffer(2,len,rate),rnd=randomGenerator(style==="rain"?56732:5531);
+    for(let c=0;c<2;c++){const a=b.getChannelData(c);let smooth=0,crackle=0;for(let n=0;n<len;n++){
+      const w=rnd()*2-1;smooth=.91*smooth+.09*w;
+      if(style==="vinyl"&&rnd()<.00017)crackle=(rnd()*2-1)*.45;
+      crackle*=.965;
+      const fade=Math.min(1,n/(rate*.025),(len-1-n)/(rate*.025));
+      a[n]=(style==="rain"?(w*.09+smooth*.30):w*.012+smooth*.028+crackle)*fade;
+    }}
+    return b;
+  }
+  function curve(drive){
+    if(drive<=0)return null;
+    const a=new Float32Array(4096),k=1+drive*6;
+    for(let j=0;j<a.length;j++){const x=j*2/(a.length-1)-1;a[j]=Math.tanh(x*k)/Math.tanh(k)}
+    return a;
+  }
+  function stats(node,buffer){node.getFloatTimeDomainData(buffer);let sum=0,peak=0;for(const x of buffer){sum+=x*x;peak=Math.max(peak,Math.abs(x))}const rms=Math.sqrt(sum/buffer.length);return {rms,peak,db:rms>1e-8?20*Math.log10(rms):-160}}
+  function create(ctx,source){
+    const gain=(v)=>{const n=ctx.createGain();n.gain.value=v;return n};
+    const filter=(type,frequency,Q=.707)=>{const n=ctx.createBiquadFilter();n.type=type;n.frequency.value=frequency;n.Q.value=Q;return n};
+    const input=ctx.createAnalyser(),output=ctx.createAnalyser();input.fftSize=2048;output.fftSize=2048;
+    const bypass=gain(1),effect=gain(0),pre=gain(1),hp=filter("highpass",20),low=filter("lowshelf",105),mid=filter("peaking",1200,.9),high=filter("highshelf",5200),lp=filter("lowpass",Math.min(ctx.sampleRate*.48,22000)),drive=ctx.createWaveShaper();drive.oversample="2x";
+    const comp=ctx.createDynamicsCompressor();comp.threshold.value=0;comp.ratio.value=1;comp.attack.value=.012;comp.release.value=.15;comp.knee.value=12;
+    const direct=gain(1),rev=ctx.createConvolver(),wet=gain(0),pan=ctx.createStereoPanner(),osc=ctx.createOscillator(),depth=gain(0);
+    rev.buffer=impulse(ctx);rev.normalize=true;osc.type="sine";osc.frequency.value=1/7;pan.pan.value=0;
+    const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-2;limiter.knee.value=0;limiter.ratio.value=18;limiter.attack.value=.003;limiter.release.value=.10;
+    const noiseFilter=filter("lowpass",5200),noiseGain=gain(0);
+    source.connect(input);
+    input.connect(bypass);bypass.connect(output);
+    input.connect(pre);pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
+    comp.connect(direct);direct.connect(pan);comp.connect(rev);rev.connect(wet);wet.connect(pan);
+    noiseFilter.connect(noiseGain);noiseGain.connect(pan);
+    osc.connect(depth);depth.connect(pan.pan);osc.start();
+    pan.connect(limiter);limiter.connect(effect);effect.connect(output);const master=gain(1);output.connect(master);master.connect(ctx.destination);
+    const inBuffer=new Float32Array(input.fftSize),outBuffer=new Float32Array(output.fftSize);
+    const inSpectrum=new Float32Array(input.fftSize/2),outSpectrum=new Float32Array(output.fftSize/2);
+    function bassRatio(node,buffer){
+      if(typeof node.getFloatFrequencyData!=="function")return null;
+      node.getFloatFrequencyData(buffer);
+      let bass=0,mid=0;
+      for(let j=1;j<buffer.length;j++){
+        const hz=j*ctx.sampleRate/node.fftSize,energy=Math.pow(10,buffer[j]/10);
+        if(hz>=50&&hz<=190)bass+=energy;
+        if(hz>=400&&hz<=2000)mid+=energy;
+      }
+      return bass>1e-10&&mid>1e-10?10*Math.log10(bass/mid):null;
+    }
+    let config=normalize(),params=profileParameters(config),style="rainy",noiseSource=null,noiseKind="off",lastMusic=0,randomAt=0,appliedRevision=0,lastInput=null,lastOutput=null,disposed=false,noiseActive=false;
+    const set=(p,v,t=.045)=>{const now=ctx.currentTime;p.cancelScheduledValues(now);p.setTargetAtTime(v,now,t)};
+    function changeNoise(kind){
+      if(kind===noiseKind)return;
+      if(noiseSource){try{noiseSource.stop()}catch{}noiseSource.disconnect();noiseSource=null}
+      noiseKind=kind;set(noiseGain.gain,0,.015);noiseActive=false;
+      if(kind!=="off"){noiseSource=ctx.createBufferSource();noiseSource.buffer=noiseBuffer(ctx,kind);noiseSource.loop=true;noiseSource.connect(noiseFilter);noiseSource.start();set(noiseFilter.frequency,kind==="rain"?5000:3600)}
+    }
+    const chooseStyle=()=>{const choices=Object.keys(LOFI).filter(x=>x!==style);return choices[Math.floor(Math.random()*choices.length)]};
+    function tune(){
+      params=profileParameters(config,style);
+      set(hp.frequency,params.hp);set(lp.frequency,Math.min(ctx.sampleRate*.48,params.lp));set(low.frequency,params.lowHz);set(low.gain,params.low);set(mid.frequency,params.midHz);set(mid.Q,params.midQ);set(mid.gain,params.mid);set(high.gain,params.high);
+      set(pre.gain,params.preamp);drive.curve=curve(params.drive);
+      set(comp.threshold,params.comp?-14-params.comp*20:0);set(comp.ratio,1+params.comp*3);
+      set(wet.gain,params.wet);set(direct.gain,1-params.wet*.2);set(depth.gain,params.pan);set(osc.frequency,1/params.period);
+      set(effect.gain,params.bypass?0:1);set(bypass.gain,params.bypass?1:0);
+      changeNoise(params.noiseLevel>0?params.noise:"off");appliedRevision++;
+    }
+    function apply(value){
+      if(disposed)throw Error("DSP disposed");
+      const next=normalize(value);
+      if(JSON.stringify(next)===JSON.stringify(config)&&appliedRevision)return;
+      const enteringRandom=next.effect==="lofi"&&next.lofiStyle==="random"&&(config.effect!=="lofi"||config.lofiStyle!=="random");
+      const volumeOnly=appliedRevision&&Object.keys(next).every(k=>k==="tabVolume"||next[k]===config[k]);
+      config=next;
+      set(master.gain,config.tabVolume,.025);
+      if(volumeOnly)return;
+      if(config.effect==="lofi"&&config.lofiStyle==="random"){
+        if(enteringRandom){style=chooseStyle();randomAt=ctx.currentTime+18+Math.random()*17}
+      }else{style=config.lofiStyle==="random"?"rainy":config.lofiStyle;randomAt=0}
+      tune();
+    }
+    function tick(){
+      if(disposed)return null;
+      lastInput=stats(input,inBuffer);lastOutput=stats(output,outBuffer);
+      if(lastInput.rms>0.00015)lastMusic=ctx.currentTime;
+      const audible=lastInput.rms>0.00005, recent=lastMusic>0&&ctx.currentTime-lastMusic<.6;
+      if(randomAt&&ctx.currentTime>=randomAt){style=chooseStyle();randomAt=ctx.currentTime+18+Math.random()*17;tune()}
+      const nextNoise=!!(recent&&params.noiseLevel>0&&noiseKind!=="off");
+      if(nextNoise!==noiseActive||nextNoise){
+        noiseActive=nextNoise;set(noiseGain.gain,noiseActive?params.noiseLevel*.22:0,.12);
+      }
+      let bassDeltaDb=null;
+      if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
+      return {context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,bypass:params.bypass,input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+    }
+    function dispose(){
+      if(disposed)return;disposed=true;
+      try{osc.stop()}catch{};if(noiseSource)try{noiseSource.stop()}catch{};
+      for(const node of [source,input,output,master,bypass,effect,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
+    }
+    apply(config);
+    return {apply,tick,dispose};
+  }
+  globalThis.YMDSP=Object.freeze({create,profileParameters});
+})();

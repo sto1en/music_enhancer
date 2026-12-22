@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Music Enhancer</title><link rel="stylesheet" href="ui.css"></head>
+<body class="popup">
+<main>
+<header><img src="logo.svg" alt="" width="43" height="43"><div><h1>Music Enhancer</h1><p>Любые сайты · Edge</p></div><button id="studio" class="icon-button" title="Звуковая студия" aria-label="Звуковая студия">↗</button></header>
+<section class="capture"><div class="statusline"><span id="dot" class="dot"></span><strong id="status">Проверка подключения…</strong></div><p id="detail" class="muted" aria-live="polite"></p><p id="rateStatus" class="muted" aria-live="polite">Скорость: ожидаем плеер</p><p id="bassStatus" class="muted" hidden></p>
+<div class="meters"><label>Вход <span id="inDb">—</span><meter id="inputMeter" min="0" max="1" value="0"></meter></label><label>Выход <span id="outDb">—</span><meter id="outputMeter" min="0" max="1" value="0"></meter></label></div>
+<div class="actions"><button id="start" class="primary">Подключить звук</button><button id="stop" class="secondary" disabled>Отключить</button></div>
+</section>
+<section><h2>Пресеты</h2><div id="presets" class="presets">
+<button data-effect="off"><span>◇</span>Оригинал<small>1.00×</small></button>
+<button data-effect="nightcore"><span>✦</span>Nightcore<small>1.30×</small></button>
+<button data-effect="slowed"><span>≈</span>Slowed + Reverb<small>0.80×</small></button>
+<button data-effect="lofi"><span>☾</span>Lo-Fi<small>1.00×</small></button>
+<button data-effect="bass"><span>▥</span>Bass Boost<small>1.00×</small></button>
+<button data-effect="spatial"><span>◎</span>8D Audio<small>1.00×</small></button>
+</div></section>
+<section class="panel"><div class="row"><label for="intensity">Интенсивность DSP</label><output id="intensityValue">80%</output></div><input id="intensity" type="range" min="0" max="100" step="1" value="80"><p id="effectHelp" class="muted"></p><div id="bassControls" hidden><div class="row"><label for="bassStrength">Усиление баса</label><output id="bassStrengthValue">100%</output></div><input id="bassStrength" type="range" min="0" max="300" step="5" value="100"></div><div class="row"><label for="tabVolume">Громкость вкладки</label><output id="tabVolumeValue">100%</output></div><input id="tabVolume" type="range" min="0" max="150" step="5" value="100"><p class="muted">Громкость действует после подключения звука. Выше 100% возможна перегрузка.</p>
+<div id="lofiControls" hidden><label for="lofiStyle">Стиль Lo-Fi</label><select id="lofiStyle"><option value="study">Study Beats</option><option value="vinyl">Dusty Vinyl</option><option value="rainy">Rainy Night</option><option value="random">Случайная смена</option></select><div class="row"><label for="ambience">Дождь / винил</label><output id="ambienceValue">25%</output></div><input id="ambience" type="range" min="0" max="100" value="25"></div>
+<div id="spatialControls" hidden><div class="row"><label for="orbit">Оборот звука</label><output id="orbitValue">7 с</output></div><input id="orbit" type="range" min="3" max="14" step="1" value="7"></div>
+<div id="manualControls" hidden><div class="row"><label for="manualRate">Скорость</label><output id="manualValue">1.00×</output></div><input id="manualRate" type="range" min=".5" max="2" step=".05" value="1"><label class="checkbox"><input id="manualPitch" type="checkbox" checked>Сохранять высоту голоса</label></div></section>
+<section class="secondary-actions"><button data-effect="manual">Своя скорость</button><button data-effect="telephone">Тест: телефон</button></section>
+<footer>Обработка локальная. Звук не записывается и никуда не отправляется. <span>v5.0.5</span></footer>
+</main><script src="settings.js"></script><script src="ui.js"></script></body></html>

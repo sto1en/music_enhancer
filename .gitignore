@@ -1,0 +1,14 @@
+# Runtime and editor files
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Build artifacts / local archives
+*.zip
+*.crx
+*.pem
+coverage/
+dist/

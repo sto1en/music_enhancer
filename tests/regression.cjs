@@ -1,0 +1,128 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+const root=path.join(__dirname,"..");
+let count=0;
+function check(name,fn){return Promise.resolve().then(fn).then(()=>{count++;console.log("PASS",name)},e=>{console.error("FAIL",name,e);process.exitCode=1;throw e})}
+function load(w,file){vm.runInContext(fs.readFileSync(path.join(root,file),"utf8"),w,{filename:file})}
+function sandbox(extra={}){const w=vm.createContext({console,URL,setTimeout,clearTimeout,setInterval,clearInterval,...extra});load(w,"settings.js");return w}
+class Param{constructor(v=0){this.value=v}cancelScheduledValues(){}setTargetAtTime(v){this.value=v}}
+class AudioNode{
+ constructor(ctx,type){this.kind=type;this.ctx=ctx;this.edges=[];this.fftSize=2048;for(const k of ["gain","frequency","Q","pan","threshold","ratio","attack","release","knee"])this[k]=new Param();ctx.nodes.push(this)}
+ connect(x){this.edges.push(x);return x}disconnect(){this.edges=[]}start(){this.started=true}stop(){this.stopped=true}getFloatTimeDomainData(a){a.fill(this===this.ctx.analysers[0]?this.ctx.inputValue:this.ctx.outputValue)}
+ getFloatFrequencyData(a){a.fill(-120);const gain=this===this.ctx.analysers[0]?0:(this.ctx.testBassDelta||0);a[5]=-30+gain;a[40]=-30}
+}
+class AudioContext{
+ constructor(){this.sampleRate=44100;this.state="running";this.currentTime=1;this.nodes=[];this.analysers=[];this.destination=new AudioNode(this,"destination");this.inputValue=0;this.outputValue=0}
+ createAnalyser(){const n=new AudioNode(this,"Analyser");this.analysers.push(n);return n}
+ createBuffer(c,n){const arrays=Array.from({length:c},()=>new Float32Array(n));return{getChannelData:i=>arrays[i]}}
+ createMediaStreamSource(){return new AudioNode(this,"MediaStreamSource")}
+ resume(){this.state="running";return Promise.resolve()}close(){this.state="closed";return Promise.resolve()}
+}
+for(const type of ["Gain","BiquadFilter","WaveShaper","DynamicsCompressor","Convolver","StereoPanner","Oscillator","BufferSource"])AudioContext.prototype["create"+type]=function(){return new AudioNode(this,type)};
+function reachable(from,to,visited=new Set()){if(from===to)return true;if(visited.has(from))return false;visited.add(from);return !!from.edges?.some(n=>reachable(n,to,visited))}
+const run=async()=>{
+ const w=sandbox();load(w,"dsp-engine.js");
+ const S=w.YMSettings,D=w.YMDSP;
+ await check("Fixed profile speeds",()=>{for(const [effect,rate,pitch] of [["off",1,true],["nightcore",1.3,false],["slowed",.8,false],["lofi",1,true],["bass",1,true],["spatial",1,true]]){const p=S.playback({effect,manualRate:1.75});assert.equal(p.rate,rate);assert.equal(p.pitch,pitch)}});
+ await check("Invalid profile and non-finite settings sanitized",()=>{assert.equal(S.normalize({effect:"hardstyle"}).effect,"off");assert.equal(S.normalize({intensity:NaN}).intensity,.8);assert.equal(S.normalize({orbitPeriod:999}).orbitPeriod,14);assert.equal(S.isMusic("https://example.com/"),true);assert.equal(S.isMusic("edge://settings/"),false)});
+ await check("Phone has strongly audible target filter",()=>{const p=D.profileParameters({effect:"telephone"});assert.equal(p.hp,480);assert.equal(p.lp,2800);assert.equal(p.bypass,false)});
+ await check("Five profiles have explicit distinct settings",()=>{assert.equal(D.profileParameters({effect:"nightcore"}).bypass,true);assert.ok(D.profileParameters({effect:"slowed"}).wet>.3);assert.ok(D.profileParameters({effect:"bass"}).low>7);assert.ok(D.profileParameters({effect:"spatial"}).pan>.5);assert.ok(D.profileParameters({effect:"lofi"}).lp<12000)});
+ await check("Zero intensity is bypass in all DSP profiles",()=>{for(const effect of ["telephone","slowed","lofi","bass","spatial"])assert.equal(D.profileParameters({effect,intensity:0}).bypass,true)});
+ const ctx=new AudioContext(),source=ctx.createMediaStreamSource(),dsp=D.create(ctx,source);
+ await check("Both meters are on the connected output path",()=>{assert.ok(reachable(source,ctx.analysers[0]));assert.ok(reachable(ctx.analysers[0],ctx.analysers[1]));assert.ok(reachable(ctx.analysers[1],ctx.destination))});
+ await check("Silence reports no input/output signal",()=>{const d=dsp.tick();assert.equal(d.hasSignal,false);assert.equal(d.outputSignal,false);assert.equal(d.noiseActive,false)});
+ await check("Signal meters read real analyser values rather than configured flags",()=>{ctx.inputValue=.1;ctx.outputValue=.05;let d=dsp.tick();assert.ok(d.hasSignal&&d.outputSignal);assert.ok(d.input.db>-21&&d.input.db<-19);ctx.outputValue=0;assert.equal(dsp.tick().outputSignal,false)});
+ await check("Bass: dedicated shelf/peaking controls, no extra compressor, measured spectral delta",()=>{
+   const p=D.profileParameters({effect:"bass",intensity:.8});assert.ok(p.low>=12&&p.lowHz===190&&p.midHz===115&&p.mid>3&&p.comp===0);
+   ctx.testBassDelta=8;ctx.inputValue=.1;ctx.outputValue=.1;dsp.apply({effect:"bass"});assert.ok(Math.abs(dsp.tick().bassDeltaDb-8)<.01);
+   const filters=ctx.nodes.filter(n=>n.kind==="BiquadFilter");
+   assert.equal(filters.find(n=>n.type==="lowshelf").frequency.value,190);
+   assert.equal(filters.find(n=>n.type==="peaking").frequency.value,115);
+   dsp.apply({effect:"lofi"});assert.equal(filters.find(n=>n.type==="lowshelf").frequency.value,105);
+   assert.equal(filters.find(n=>n.type==="peaking").frequency.value,1200);assert.equal(dsp.tick().bassDeltaDb,null);
+ });
+ await check("Bass control preserves baseline and scales",()=>{const p=x=>D.profileParameters({effect:"bass",bassStrength:x});assert.equal(p(1).low,14.4);assert.ok(p(3).low>p(1).low);assert.equal(p(0).bypass,true)});
+ await check("Master volume works without retuning or disconnecting",()=>{dsp.apply({effect:"spatial"});const rev=dsp.tick().revision;const master=ctx.nodes.find(n=>n.kind==="Gain"&&n.edges.includes(ctx.destination));for(const v of [0,.5,1,1.5]){dsp.apply({effect:"spatial",tabVolume:v});assert.equal(master.gain.value,v);assert.equal(dsp.tick().revision,rev);assert.ok(reachable(source,ctx.destination))}});
+ await check("Repeated config does not rebuild or retune graph",()=>{dsp.apply({effect:"bass"});const rev=dsp.tick().revision,n=ctx.nodes.length;dsp.apply({effect:"bass"});assert.equal(dsp.tick().revision,rev);assert.equal(ctx.nodes.length,n)});
+ await check("Lo-Fi ambience is gated and stops after leaving preset",()=>{ctx.inputValue=.1;dsp.apply({effect:"lofi",lofiStyle:"rainy",ambience:.5});assert.equal(dsp.tick().noiseActive,true);dsp.apply({effect:"bass"});assert.equal(dsp.tick().noiseActive,false);assert.ok(ctx.nodes.filter(n=>n.kind==="BufferSource").every(n=>n.stopped));dsp.apply({effect:"lofi",lofiStyle:"study",ambience:1});assert.equal(dsp.tick().noiseActive,false)});
+ await check("Noise silences after music stops",()=>{dsp.apply({effect:"lofi",lofiStyle:"vinyl",ambience:1});ctx.inputValue=.2;ctx.currentTime=10;assert.ok(dsp.tick().noiseActive);ctx.currentTime=11;ctx.inputValue=0;assert.equal(dsp.tick().noiseActive,false)});
+ await check("Random Lo-Fi advances without recreating capture",()=>{ctx.currentTime=20;dsp.apply({effect:"lofi",lofiStyle:"random"});const prev=dsp.tick().style;ctx.currentTime=60;assert.notEqual(dsp.tick().style,prev)});
+ await check("All preset transitions keep original graph and no exceptions",()=>{for(let k=0;k<6;k++)for(const effect of Object.keys(S.PROFILES)){dsp.apply({effect,lofiStyle:"study"});assert.equal(dsp.tick().effect,effect);assert.ok(reachable(source,ctx.destination))}});
+ await check("Disposal disconnects and stops all source nodes",()=>{dsp.dispose();assert.equal(source.edges.length,0);assert.ok(ctx.nodes.filter(n=>n.started).every(n=>n.stopped));assert.equal(dsp.tick(),null)});
+ // MAIN world: native player mock tests detached elements without createMediaElementSource.
+ const events={};const main=sandbox({document:{querySelectorAll:()=>[],addEventListener(){}},location:{origin:"https://music.yandex.ru"},setInterval:()=>1,performance:{now:()=>1000}});
+ vm.runInContext(`window=globalThis;window.addEventListener=(type,fn)=>window.handler=fn;window.postMessage=()=>{};class Media{constructor(){this.r=1;this.d=1;this.paused=true;this.preservesPitch=true;this.events={};this.currentTime=0}addEventListener(name,fn){this.events[name]=fn}get playbackRate(){return this.r}set playbackRate(v){this.r=v}get defaultPlaybackRate(){return this.d}set defaultPlaybackRate(v){this.d=v}play(){this.paused=false;return Promise.resolve()}};HTMLMediaElement=Media;Audio=Media;`,main);
+ load(main,"main-world.js");
+ await check("Detached media Nightcore → Bass resets speed and pitch",async()=>{const r=await vm.runInContext(`(async()=>{const el=new HTMLMediaElement();await el.play();const send=c=>handler({source:window,data:{type:"YM_V5_RATE_SETTINGS",config:c}});send({effect:"nightcore"});const a=[el.playbackRate,el.preservesPitch];el.playbackRate=1;send({effect:"bass"});const b=[el.playbackRate,el.preservesPitch];send({effect:"off"});el.playbackRate=1.1;return [a,b,el.playbackRate]})()`,main);assert.deepEqual(JSON.parse(JSON.stringify(r)),[[1.3,false],[1,true],1.1])});
+ await check("Direct MAIN configure sees new detached Audio and maintains Slowed rate after site reset",async()=>{
+   const r=await vm.runInContext(`(async()=>{const el=new Audio();await el.play();const c=window.__YM_RATE_CONTROL_V501__;c.configure({effect:"slowed"});el.playbackRate=1;el.events.ratechange();const status=c.configure({effect:"slowed"});return [el.playbackRate,el.preservesPitch,status.actual,status.requested,status.playing]})()`,main);
+   assert.deepEqual(JSON.parse(JSON.stringify(r)),[.8,false,.8,.8,true]);
+ });
+ await check("Direct configuration never claims that an unobserved speed is measured",()=>{
+   const blank=sandbox({document:{querySelectorAll:()=>[],addEventListener(){}},setInterval:()=>1});
+   vm.runInContext('window=globalThis;window.addEventListener=()=>{};window.postMessage=()=>{};HTMLMediaElement=class {};HTMLMediaElement.prototype.play=function(){}',blank);load(blank,"main-world.js");
+   const r=vm.runInContext('window.__YM_RATE_CONTROL_V501__.configure({effect:"nightcore"})',blank);assert.equal(r.requested,1.3);assert.equal(r.actual,null);assert.equal(r.observed,null);assert.equal(r.playing,false);
+ });
+ // Bridge callback storage transport + rate report, including stale initialization.
+ let callback,storageListener,bridgeMessage,heartbeat,sent=[],reported=[];
+ const bridge=sandbox({Date:class extends Date{static now(){return 2000}},setInterval:fn=>{heartbeat=fn;return 1},
+   chrome:{storage:{local:{get:(key,cb)=>callback=cb},onChanged:{addListener:fn=>storageListener=fn}},
+   runtime:{sendMessage:async msg=>{reported.push(msg)}}}});
+ vm.runInContext('window=globalThis;window.postMessage=(m)=>sent.push(m);window.addEventListener=(name,fn)=>bridgeMessage=fn',Object.assign(bridge,{sent,bridgeMessage:null}));
+ load(bridge,"bridge.js");
+ await check("Bridge loads saved rate using callback and propagates changed profile",()=>{
+   callback({[S.KEY]:{effect:"nightcore"}});assert.equal(sent.at(-1).config.effect,"nightcore");
+   storageListener({[S.KEY]:{newValue:{effect:"slowed"}}},"local");assert.equal(sent.at(-1).config.effect,"slowed");
+   heartbeat();assert.equal(sent.at(-1).config.effect,"slowed");
+ });
+ await check("Bridge forwards actual MAIN report separately from settings",()=>{
+   vm.runInContext('bridgeMessage({source:window,data:{type:"YM_V5_RATE_STATUS",status:{version:"5.0.1",actual:.8,requested:.8}}})',bridge);
+   assert.equal(reported.at(-1).status.actual,.8);
+ });
+ // Offscreen lifecycle: runtime transport and media track mocks.
+ let handler, stream, contexts=[], rejectCapture=false, rejectContext=false, monitorFn=null, now=1000;
+ const newStream=()=>{const track={readyState:"live",stop(){this.readyState="ended"},addEventListener(type,fn){this.ended=fn}};return{track,getTracks:()=>[track],getAudioTracks:()=>[track]}};
+ const off=sandbox({AudioContext:class extends AudioContext{constructor(){if(rejectContext)throw Error("context denied");super();contexts.push(this)}},Date:class extends Date{static now(){return now}},navigator:{mediaDevices:{getUserMedia:async()=>{if(rejectCapture)throw Error("denied");return stream=newStream()}}},chrome:{runtime:{id:"ext",onMessage:{addListener:fn=>handler=fn}}},setInterval:(fn)=>{monitorFn=fn;return 1},clearInterval(){monitorFn=null}});
+ load(off,"dsp-engine.js");load(off,"offscreen.js");
+ const send=(type,data={})=>new Promise(resolve=>handler({target:"YM_OFFSCREEN",type,...data},{id:"ext"},resolve));
+ await check("Offscreen start returns waiting, never falsely active for zero signal",async()=>{const r=await send("START",{tabId:8,streamId:"token",settings:{effect:"telephone"}});assert.equal(r.ok,true);assert.equal(r.status.state,"waiting");assert.equal(r.status.tabId,8)});
+ await check("Duplicate capture cannot replace existing audio session",async()=>{const r=await send("START",{tabId:8,streamId:"token2"});assert.equal(r.ok,false);assert.equal(contexts.length,1);assert.equal(stream.track.readyState,"live")});
+ await check("Configure effect when capture exists without restarting stream",async()=>{contexts[0].inputValue=.1;contexts[0].outputValue=.1;const r=await send("CONFIG",{settings:{effect:"bass"}});assert.equal(r.status.state,"active");assert.equal(r.status.effect,"bass");assert.equal(contexts.length,1)});
+ await check("Nightcore bypass remains connected with audible input/output",async()=>{const r=await send("CONFIG",{settings:{effect:"nightcore"}});assert.equal(r.status.state,"bypass")});
+ await check("Stop releases every track and closes AudioContext",async()=>{const r=await send("STOP");assert.equal(r.status.state,"idle");assert.equal(stream.track.readyState,"ended");assert.equal(contexts[0].state,"closed")});
+ await check("Signal with sustained silent output releases capture instead of trapping sound",async()=>{const r=await send("START",{tabId:8,streamId:"token3",settings:{effect:"telephone"}});assert.equal(r.ok,true);const c=contexts.at(-1);c.inputValue=.1;c.outputValue=0;monitorFn();now+=3000;monitorFn();await new Promise(r=>setTimeout(r,5));assert.equal((await send("STATUS")).status.state,"error");assert.equal(stream.track.readyState,"ended");assert.equal(c.state,"closed")});
+ await check("AudioContext construction failure immediately releases acquired track",async()=>{rejectContext=true;const r=await send("START",{tabId:8,streamId:"token4"});assert.equal(r.ok,false);assert.equal(stream.track.readyState,"ended");rejectContext=false});
+ await check("Capture failure returns error, no active state",async()=>{rejectCapture=true;const r=await send("START",{tabId:8,streamId:"bad"});assert.equal(r.ok,false);assert.equal(r.status.state,"error");assert.equal(r.status.tabId,null)});
+ // Worker tests with fake offscreen transport, including queued operations.
+ let message,onRemoved,onUpdated,onChanged,doc=false,captured=null,starts=0,stops=0,configs=0,stored={effect:"telephone"},installed=false,legacy=false,injects=0;
+ const url=p=>"chrome-extension://ext/"+p;
+ const cw=sandbox({clients:{matchAll:async()=>[]},chrome:{runtime:{id:"ext",getURL:url,getContexts:async()=>doc?[{}]:[],onMessage:{addListener:f=>message=f},sendMessage:async msg=>{
+   if(msg.type==="STATUS")return{ok:true,status:captured||{state:"idle",tabId:null}};
+   if(msg.type==="START"){starts++;captured={state:"waiting",tabId:msg.tabId,effect:msg.settings.effect};return{ok:true,status:captured}}
+   if(msg.type==="STOP"){stops++;captured=null;return{ok:true,status:{state:"idle",tabId:null}}}
+   if(msg.type==="CONFIG"){configs++;if(captured)captured.effect=msg.settings.effect;return{ok:true,status:captured}}
+ }},scripting:{executeScript:async o=>{
+   if(o.files){installed=true;injects++;return [{}]}
+   return [{result:legacy?{oldHook:true}:installed?{status:{version:"5.0.1",effect:o.args[0].effect,actual:o.args[0].effect==="nightcore"?1.3:.8,requested:o.args[0].effect==="nightcore"?1.3:.8,playing:true,mediaCount:1}}:{oldHook:false}}]
+ }},offscreen:{createDocument:async()=>{doc=true},closeDocument:async()=>{doc=false;captured=null}},tabs:{get:async id=>({id,url:id===99?"edge://settings/":"https://music.yandex.ru/"}),onRemoved:{addListener:f=>onRemoved=f},onUpdated:{addListener:f=>onUpdated=f}},storage:{local:{get:async()=>({[S.KEY]:stored})},onChanged:{addListener:f=>onChanged=f}},tabCapture:{getCapturedTabs:async()=>[],getMediaStreamId:async()=> "token"}},importScripts:()=>{}});
+ load(cw,"service-worker.js");
+ const ask=(type,data={},page="popup.html")=>new Promise(resolve=>message({target:"YM_WORKER",type,...data},{id:"ext",url:url(page)},resolve));
+ await check("Worker rejects capture from Studio and restricted tab",async()=>{assert.equal((await ask("START",{tabId:1},"studio.html")).ok,false);assert.equal((await ask("START",{tabId:99})).ok,false);assert.equal(starts,0)});
+ await check("Worker bootstraps missing MAIN hook and returns actual speed without capture",async()=>{
+   stored={effect:"nightcore"};let r=await ask("RATE_SYNC",{tabId:1});assert.equal(r.ok,true);assert.equal(r.rate.actual,1.3);assert.equal(injects,1);assert.equal(starts,0);
+   stored={effect:"slowed"};r=await ask("RATE_SYNC",{tabId:1});assert.equal(r.rate.actual,.8);assert.equal(injects,1);
+ });
+ await check("Worker does not wrap legacy hooks twice; requests refresh",async()=>{legacy=true;const r=await ask("RATE_SYNC",{tabId:1});assert.equal(r.ok,false);assert.match(r.error,/Ctrl[+]Shift[+]R/);assert.equal(injects,1);legacy=false});
+ await check("Worker uses active child-frame rate and ignores restricted URL",async()=>{
+   const sendReport=(url,actual)=>message({target:"YM_WORKER",type:"RATE_REPORT",status:{version:"5.0.1",effect:"slowed",actual,requested:.8,observed:.8,playing:true,mediaCount:1}},{id:"ext",url,tab:{id:1},frameId:2},()=>{});
+   sendReport("https://music.yandex.ru/",.8);sendReport("edge://settings/",3);
+   assert.equal((await ask("STATUS",{tabId:1})).rate.actual,.8);
+ });
+ await check("Worker serializes concurrent Start and reuses same tab stream",async()=>{const [a,b]=await Promise.all([ask("START",{tabId:1}),ask("START",{tabId:1})]);assert.ok(a.ok&&b.ok);assert.equal(starts,1)});
+ await check("Worker rejects capturing a second tab without stopping first",async()=>{assert.equal((await ask("START",{tabId:2})).ok,false);assert.equal(stops,0)});
+ await check("Unrelated tab closure does not stop capture",async()=>{onRemoved(77);await new Promise(r=>setTimeout(r,5));assert.equal(stops,0)});
+ await check("Settings update through worker without restarting capture",async()=>{stored={effect:"lofi"};onChanged({[S.KEY]:{newValue:stored}},"local");await new Promise(r=>setTimeout(r,5));assert.equal(configs,1);assert.equal(starts,1);assert.equal((await ask("STATUS")).status.effect,"lofi")});
+ await check("Captured tab navigation away releases capture",async()=>{onUpdated(1,{url:"edge://settings/"});await new Promise(r=>setTimeout(r,5));assert.equal(doc,false);assert.equal(stops,1)});
+ console.log("Total:",count,"passed. Mock integration tests; not a real Edge audio render.");
+};
+run().catch(()=>process.exitCode=1);

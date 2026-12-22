@@ -1,0 +1,30 @@
+name: Validate extension
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript and run regression tests
+        run: npm run check
+      - name: Validate manifest and referenced files
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const m=JSON.parse(fs.readFileSync('manifest.json','utf8'));
+          if(m.manifest_version!==3)throw new Error('Expected Manifest V3');
+          if(m.version!==require('./package.json').version)throw new Error('Version mismatch');
+          const files=['service-worker.js','popup.html','studio.html','offscreen.html'];
+          for(const s of m.content_scripts||[]) files.push(...(s.js||[]));
+          for(const file of files)if(!fs.existsSync(file))throw new Error('Missing: '+file);
+          console.log('Manifest and referenced files OK');
+          NODE
