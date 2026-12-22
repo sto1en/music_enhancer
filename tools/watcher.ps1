@@ -107,7 +107,7 @@ function Copy-Build([string]$target) {
 // --- DEV-ONLY RELOAD HOOK (not in stable source) ---
 try {
   self.__ME_DEV__ = true;
-  async function __meReinjectMusicTabs() {
+  self.__meReinjectMusicTabs = async function __meReinjectMusicTabs() {
     try {
       const tabs = await chrome.tabs.query({url:["https://music.yandex.ru/*","https://music.yandex.by/*","https://music.yandex.kz/*","https://music.yandex.com/*","https://music.yandex.uz/*","https://music.yandex.tm/*","https://music.yandex.tj/*","https://music.yandex.kg/*","https://music.yandex.az/*","https://music.yandex.ge/*","https://music.yandex.am/*","https://music.yandex.md/*","https://music.yandex.ee/*","https://music.yandex.lt/*","https://music.yandex.lv/*","https://music.yandex.pl/*","https://music.yandex.fr/*","https://music.yandex.co.il/*","https://music.yandex.com.tr/*","https://music.yandex.uz/*","https://vk.com/*","https://vk.ru/*","https://www.youtube.com/*","https://music.youtube.com/*","https://open.spotify.com/*","https://soundcloud.com/*","https://*.bandcamp.com/*","https://music.apple.com/*","https://www.deezer.com/*"]});
       for (const t of tabs) {
