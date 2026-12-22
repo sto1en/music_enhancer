@@ -12,8 +12,8 @@
     if(i){
     if(c.effect==="hardstyle")Object.assign(p,{bypass:false,hp:30,low:7*i,lowHz:85,mid:6*i,midHz:125,midQ:1.35,high:2*i,drive:.32*i,preamp:Math.pow(10,-11*i/20),comp:.65*i});
     if(c.effect==="phonk")Object.assign(p,{bypass:false,hp:25,low:11*i,lowHz:70,mid:4*i,midHz:900,midQ:1.1,high:-3*i,drive:.48*i,preamp:Math.pow(10,-12*i/20),comp:.32*i});
-    if(c.effect==="kpop")Object.assign(p,{bypass:false,hp:35,low:3*i,mid:3*i,midHz:2800,high:4*i,wet:.08*i,preamp:Math.pow(10,-5*i/20),comp:.2*i});
-    if(c.effect==="concert")Object.assign(p,{bypass:false,low:2*i,high:-1.5*i,wet:.65*i,preamp:.9});
+    if(c.effect==="kpop")Object.assign(p,{bypass:false,hp:35,low:2*i,lowHz:110,mid:4*i,midHz:2500,midQ:.75,high:3*i,wet:.06*i,preamp:Math.pow(10,-5*i/20),comp:.28*i});
+    if(c.effect==="concert")Object.assign(p,{bypass:false,low:1.5*i,high:-2*i,wet:.72*i,preamp:1-.15*i,hall:true});
     if(c.effect==="telephone")Object.assign(p,{bypass:false,hp:480,lp:2800,mid:5,high:-4,low:-8,preamp:.8,comp:.15});
     if(c.effect==="slowed")Object.assign(p,{bypass:false,lp:17500-i*7000,low:i*2,high:-i*2.5,wet:.47*i,preamp:.92,comp:.12});
     if(c.effect==="bass"&&c.bassStrength>0){const b=i*c.bassStrength;Object.assign(p,{bypass:false,hp:28,low:Math.min(36,18*b),lowHz:190,mid:Math.min(10,5*b),midHz:115,midQ:.85,high:-1*i,preamp:Math.pow(10,-Math.min(18,7*b)/20),comp:0});}
@@ -29,10 +29,10 @@
     return p;
   }
   function randomGenerator(seed=0x5acf3a21){return ()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}}
-  function impulse(ctx){
-    const rate=ctx.sampleRate,len=Math.floor(rate*2.6),b=ctx.createBuffer(2,len,rate),rnd=randomGenerator();
+  function impulse(ctx,hall=false){
+    const rate=ctx.sampleRate,len=Math.floor(rate*(hall?3.8:2.6)),b=ctx.createBuffer(2,len,rate),rnd=randomGenerator();
     for(let c=0;c<2;c++){const a=b.getChannelData(c);let smooth=0;
-      for(let j=0;j<len;j++){const t=j/rate,white=rnd()*2-1;smooth=.72*smooth+.28*white;a[j]=t<.022?0:(smooth*.65+white*.35)*Math.exp(-t*2.7);}
+      for(let j=0;j<len;j++){const t=j/rate,white=rnd()*2-1;smooth=.72*smooth+.28*white;a[j]=t<.022?0:(smooth*.65+white*.35)*Math.exp(-t*(hall?1.9:2.7));if(hall){for(const [delay,level] of [[.035,.25],[.061,.17],[.089,.12]])if(j===Math.floor(rate*(delay+c*.004)))a[j]+=level;}}
     }
     return b;
   }
@@ -61,7 +61,7 @@
     const bypass=gain(1),effect=gain(0),pre=gain(1),hp=filter("highpass",20),low=filter("lowshelf",105),mid=filter("peaking",1200,.9),high=filter("highshelf",5200),lp=filter("lowpass",Math.min(ctx.sampleRate*.48,22000)),drive=ctx.createWaveShaper();drive.oversample="2x";
     const comp=ctx.createDynamicsCompressor();comp.threshold.value=0;comp.ratio.value=1;comp.attack.value=.012;comp.release.value=.15;comp.knee.value=12;
     const direct=gain(1),rev=ctx.createConvolver(),wet=gain(0),pan=ctx.createStereoPanner(),osc=ctx.createOscillator(),depth=gain(0);
-    rev.buffer=impulse(ctx);rev.normalize=true;osc.type="sine";osc.frequency.value=1/7;pan.pan.value=0;
+    const roomIR=impulse(ctx);let hallIR=null;rev.buffer=roomIR;rev.normalize=true;osc.type="sine";osc.frequency.value=1/7;pan.pan.value=0;
     const limiter=ctx.createDynamicsCompressor();limiter.threshold.value=-2;limiter.knee.value=0;limiter.ratio.value=18;limiter.attack.value=.003;limiter.release.value=.10;
     const noiseFilter=filter("lowpass",5200),noiseGain=gain(0);
     source.connect(input);
@@ -102,6 +102,7 @@
       set(hp.frequency,params.hp);set(lp.frequency,Math.min(ctx.sampleRate*.48,params.lp));set(low.frequency,params.lowHz);set(low.gain,params.low);set(mid.frequency,params.midHz);set(mid.Q,params.midQ);set(mid.gain,params.mid);set(high.gain,params.high);
       set(pre.gain,params.preamp);drive.curve=curve(params.drive);
       set(comp.threshold,params.comp?-14-params.comp*20:0);set(comp.ratio,1+params.comp*3);
+      const ir=params.hall?(hallIR??=impulse(ctx,true)):roomIR;if(rev.buffer!==ir)rev.buffer=ir;
       set(wet.gain,params.wet);set(direct.gain,1-params.wet*.2);set(depth.gain,params.pan);set(osc.frequency,1/params.period);
       set(effect.gain,params.bypass?0:1);set(bypass.gain,params.bypass?1:0);
       changeNoise(params.noiseLevel>0?params.noise:"off");appliedRevision++;
