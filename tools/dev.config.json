@@ -1,0 +1,13 @@
+﻿{
+  "repoDir": "D:\\projects\\music_enhancer",
+  "branch": "dev",
+  "stableBranch": "main",
+  "pollSeconds": 30,
+  "edgePath": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "devProfileDir": "D:\\projects\\music_enhancer\\.edge-dev-profile",
+  "devBuildDir": "D:\\projects\\music_enhancer\\.dev-build",
+  "stableBuildDir": "D:\\projects\\music_enhancer\\.stable-build",
+  "cdpPort": 9223,
+  "logFile": "D:\\projects\\music_enhancer\\tools\\logs\\sync.log",
+  "stateFile": "D:\\projects\\music_enhancer\\tools\\state.json"
+}

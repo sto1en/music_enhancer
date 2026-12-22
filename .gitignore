@@ -12,3 +12,13 @@ Thumbs.db
 *.pem
 coverage/
 dist/
+
+# Local dev environment (auto-sync / Edge dev profile)
+.dev-build/
+.dev-build.bak/
+.dev-build.pre-stable/
+.stable-build/
+.edge-dev-profile/
+tools/logs/
+tools/state.json
+tools/command.txt
