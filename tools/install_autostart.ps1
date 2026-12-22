@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 $root = "D:\projects\music_enhancer"
 $cmd = Join-Path $root "tools\Start-MusicEnhancerDev.cmd"
 $name = "MusicEnhancerDev"

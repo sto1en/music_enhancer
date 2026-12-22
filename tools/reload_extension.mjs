@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Reloads an unpacked MV3 extension via CDP and reinjects content scripts.
  * Usage: node reload_extension.mjs --port=9223 [--extension-id=...] [--dev-build-dir=...]

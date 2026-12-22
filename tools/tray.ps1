@@ -1,4 +1,4 @@
-﻿# Music Enhancer Dev Tray
+# Music Enhancer Dev Tray
 # Requires: Windows PowerShell 5+ / PowerShell 7, .NET WinForms
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
