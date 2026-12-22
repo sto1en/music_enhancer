@@ -9,7 +9,7 @@
   function profileParameters(settings,actualStyle){
     const c=normalize(settings),i=c.intensity;
     const p={bypass:true,hp:20,lp:22000,low:0,lowHz:105,mid:0,midHz:1200,midQ:.9,high:0,drive:0,wet:0,pan:0,period:c.orbitPeriod,noise:"off",noiseLevel:0,preamp:1,comp:0};
-    if(!i)return p;
+    if(i){
     if(c.effect==="telephone")Object.assign(p,{bypass:false,hp:480,lp:2800,mid:5,high:-4,low:-8,preamp:.8,comp:.15});
     if(c.effect==="slowed")Object.assign(p,{bypass:false,lp:17500-i*7000,low:i*2,high:-i*2.5,wet:.47*i,preamp:.92,comp:.12});
     if(c.effect==="bass"&&c.bassStrength>0){const b=i*c.bassStrength;Object.assign(p,{bypass:false,hp:28,low:Math.min(36,18*b),lowHz:190,mid:Math.min(10,5*b),midHz:115,midQ:.85,high:-1*i,preamp:Math.pow(10,-Math.min(18,7*b)/20),comp:0});}
@@ -18,6 +18,10 @@
       const s=LOFI[actualStyle||c.lofiStyle]||LOFI.rainy;
       Object.assign(p,{bypass:false,hp:20+(s.hp-20)*i,lp:22000+(s.lp-22000)*i,low:s.low*i,mid:s.mid*i,high:s.high*i,drive:s.drive*i,wet:s.wet*i,noise:s.noise,noiseLevel:c.ambience*i,preamp:.85,comp:.38*i});
     }
+    }
+    if(c.extraBass>0&&c.effect!=="bass"){p.bypass=false;p.low+=12*c.extraBass;p.preamp*=Math.pow(10,-6*c.extraBass/20)}
+    if(c.extraReverb>0&&c.effect!=="slowed"){p.bypass=false;p.wet=Math.max(p.wet,.47*c.extraReverb)}
+    if(c.extraSpatial>0&&c.effect!=="spatial"){p.bypass=false;p.pan=Math.max(p.pan,c.extraSpatial)}
     return p;
   }
   function randomGenerator(seed=0x5acf3a21){return ()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}}

@@ -12,7 +12,12 @@
    manual:"Нативное управление скоростью без DSP."
  };
  const buttons=[...document.querySelectorAll("[data-effect]")];
+ const extraKeys=["extraBass","extraReverb","extraSpatial"];
  const eqInputs=[];
+ for(const k of extraKeys){const el=$(k);if(!el)continue;el.oninput=()=>{$(k+"Value").value=el.value+"%"};el.onchange=()=>save({[k]:Number(el.value)/100})}
+ const version=chrome.runtime.getManifest().version;
+ for(const el of document.querySelectorAll("footer span"))el.textContent="v"+version;
+ fetch(chrome.runtime.getURL(".dev-build.json"),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(m=>{if(m)for(const el of document.querySelectorAll("footer span"))el.textContent="v"+version+" · dev "+(m.commit||m.builtAt||"")}).catch(()=>{});
  if($("eqBands"))for(const [i,hz] of YMSettings.EQ_FREQUENCIES.entries()){
    const label=document.createElement("label"),out=document.createElement("output"),input=document.createElement("input");
    label.textContent=(hz>=1000?hz/1000+" kHz":hz+" Hz")+" ";
@@ -24,6 +29,7 @@
  if($("eqEnabled"))$("eqEnabled").onchange=()=>save({eqEnabled:$("eqEnabled").checked});
  if($("eqReset"))$("eqReset").onclick=()=>save({eqBands:Array(10).fill(0)});
  function paintSettings(){
+   for(const k of extraKeys){if(!$(k))continue;$(k).value=Math.round(settings[k]*100);$(k+"Value").value=$(k).value+"%";$(k).disabled=({extraBass:"bass",extraReverb:"slowed",extraSpatial:"spatial"}[k]===settings.effect)}
    if($("eqEnabled"))$("eqEnabled").checked=settings.eqEnabled;
    eqInputs.forEach(({input,out},i)=>{input.value=settings.eqBands[i];out.value=settings.eqBands[i]+" dB";input.disabled=!settings.eqEnabled});
    for(const b of buttons){const active=b.dataset.effect===settings.effect;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))}
