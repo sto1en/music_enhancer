@@ -13,6 +13,41 @@
  };
  const buttons=[...document.querySelectorAll("[data-effect]")];
  const extraKeys=["extraBass","extraReverb","extraSpatial"];
+ const customKey="ymCustomPresetsV1";
+ let customPresets=[];
+ const customSelect=$("customPresets");
+ function paintCustom(selected=""){
+   if(!customSelect)return;
+   customSelect.replaceChildren(new Option("Выберите пресет",""));
+   for(const p of customPresets)customSelect.add(new Option(p.name,p.id));
+   customSelect.value=selected;
+   $("customApply").disabled=$("customDelete").disabled=!customSelect.value;
+ }
+ async function loadCustom(){
+   const data=await chrome.storage.local.get(customKey);
+   customPresets=Array.isArray(data[customKey])?data[customKey].filter(p=>p&&typeof p.id==="string"&&typeof p.name==="string"&&p.settings).slice(0,50):[];
+   paintCustom(customSelect.value);
+ }
+ if(customSelect){
+   const report=e=>{$("customStatus").textContent=e.message||String(e)};
+   customSelect.onchange=()=>paintCustom(customSelect.value);
+   $("customSave").onclick=async()=>{
+     const name=$("customName").value.trim().slice(0,60);
+     if(!name){$("customStatus").textContent="Введите название.";return}
+     $("customSave").disabled=true;
+     try{await writeQueue;await loadCustom();const existing=customPresets.find(p=>p.name===name);
+       if(existing&&!confirm("Заменить пресет «"+name+"»?"))return;
+       if(!existing&&customPresets.length>=50)throw Error("Максимум 50 пресетов.");
+       const id=existing?.id||crypto.randomUUID();
+       const next=customPresets.filter(p=>p.id!==id);next.push({id,name,settings:normalize(settings)});
+       await chrome.storage.local.set({[customKey]:next});customPresets=next;paintCustom(id);$("customStatus").textContent="Пресет сохранён.";
+     }catch(e){report(e)}finally{$("customSave").disabled=false}
+   };
+   $("customApply").onclick=()=>{const p=customPresets.find(p=>p.id===customSelect.value);if(p){save(normalize(p.settings));$("customStatus").textContent="Пресет выбран: "+p.name}};
+   $("customDelete").onclick=async()=>{const id=customSelect.value;if(!id||!confirm("Удалить выбранный пресет?"))return;try{await loadCustom();const next=customPresets.filter(p=>p.id!==id);await chrome.storage.local.set({[customKey]:next});customPresets=next;paintCustom();$("customStatus").textContent="Пресет удалён."}catch(e){report(e)}};
+   loadCustom().catch(report);
+   chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[customKey])loadCustom().catch(report)});
+ }
  const eqInputs=[];
  for(const k of extraKeys){const el=$(k);if(!el)continue;el.oninput=()=>{$(k+"Value").value=el.value+"%"};el.onchange=()=>save({[k]:Number(el.value)/100})}
  const version=chrome.runtime.getManifest().version;
