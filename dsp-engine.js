@@ -10,8 +10,8 @@
     const c=normalize(settings),i=c.intensity;
     const p={bypass:true,hp:20,lp:22000,low:0,lowHz:105,mid:0,midHz:1200,midQ:.9,high:0,drive:0,wet:0,pan:0,period:c.orbitPeriod,noise:"off",noiseLevel:0,preamp:1,comp:0};
     if(i){
-    if(c.effect==="hardstyle")Object.assign(p,{bypass:false,hp:30,low:10*i,lowHz:95,mid:4*i,midHz:150,high:2*i,drive:.22*i,preamp:Math.pow(10,-10*i/20),comp:.45*i});
-    if(c.effect==="phonk")Object.assign(p,{bypass:false,hp:25,low:12*i,lowHz:120,mid:3*i,midHz:850,high:-2*i,drive:.30*i,preamp:Math.pow(10,-12*i/20),comp:.4*i});
+    if(c.effect==="hardstyle")Object.assign(p,{bypass:false,hp:30,low:7*i,lowHz:85,mid:6*i,midHz:125,midQ:1.35,high:2*i,drive:.32*i,preamp:Math.pow(10,-11*i/20),comp:.65*i});
+    if(c.effect==="phonk")Object.assign(p,{bypass:false,hp:25,low:11*i,lowHz:70,mid:4*i,midHz:900,midQ:1.1,high:-3*i,drive:.48*i,preamp:Math.pow(10,-12*i/20),comp:.32*i});
     if(c.effect==="kpop")Object.assign(p,{bypass:false,hp:35,low:3*i,mid:3*i,midHz:2800,high:4*i,wet:.08*i,preamp:Math.pow(10,-5*i/20),comp:.2*i});
     if(c.effect==="concert")Object.assign(p,{bypass:false,low:2*i,high:-1.5*i,wet:.65*i,preamp:.9});
     if(c.effect==="telephone")Object.assign(p,{bypass:false,hp:480,lp:2800,mid:5,high:-4,low:-8,preamp:.8,comp:.15});
