@@ -236,7 +236,7 @@ function Do-Update([string]$reason) {
           Save-State $state
           return $false
         }
-        Write-Log "Pulled $branch: $local -> $remote"
+        Write-Log "Pulled ${branch}: $local -> $remote"
       } else {
         Write-Log "No new commits on $remoteRef."
       }
@@ -427,3 +427,4 @@ while ($true) {
   }
   Start-Sleep -Seconds $poll
 }
+
