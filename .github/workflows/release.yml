@@ -1,0 +1,39 @@
+name: Publish stable release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run check
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./manifest.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$(node -p "require('./package.json').version")"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; preserving original assets."
+            exit 0
+          fi
+          archive="MusicEnhancer-Edge-$tag.zip"
+          zip "$archive" manifest.json settings.js main-world.js bridge.js service-worker.js offscreen.js offscreen.html dsp-engine.js ui.js ui.css selftest.js popup.html studio.html logo.svg icon16.png icon32.png icon48.png icon128.png
+          unzip -t "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          gh release create "$tag" "$archive" "$archive.sha256" --target "$GITHUB_SHA" --title "Music Enhancer $tag" --notes "Stable Microsoft Edge extension. Download the ZIP, extract it, and load the folder in edge://extensions using Developer mode. See CHANGELOG.md for changes."
