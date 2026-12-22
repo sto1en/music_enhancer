@@ -14,7 +14,7 @@
     if(!(el instanceof HTMLMediaElement)||seen.has(el))return;
     seen.add(el);
     // Detached HTMLAudioElements do not dispatch media events to document.
-    for(const name of ["playing","loadedmetadata","canplay","ratechange","play","emptied"])
+    for(const name of ["playing","loadedmetadata","canplay","ratechange","play","emptied","seeking","seeked","timeupdate"])
       try{el.addEventListener(name,()=>apply(el))}catch{}
     if(seen.size>48)for(const e of seen)if(e!==el&&e.paused&&e.ended)seen.delete(e);
   }
@@ -32,6 +32,7 @@
       // Same independent native playbackRate and pitch path as working v4.10.1.
       // Set pitch separately: an unsupported defaultPlaybackRate must not abort it.
       pitch(el,target.pitch);
+      try{if(def?.set&&def?.get&&def.get.call(el)!==target.rate)def.set.call(el,target.rate)}catch{}
       try{if(rate.get.call(el)!==target.rate)rate.set.call(el,target.rate)}catch{}
     }else if(remembered.has(el)){
       const prev=remembered.get(el);remembered.delete(el);
@@ -111,5 +112,6 @@
     if(e.source!==window||e.data?.type!=="YM_V5_RATE_SETTINGS")return;
     configure(e.data.config);
   });
-  setInterval(()=>{if(ready){scan();for(const el of seen)if(!el.paused)apply(el);report()}},800);
+  setInterval(()=>{if(ready){for(const el of seen)if(!el.paused)apply(el)}},100);
+  setInterval(()=>{if(ready){scan();report()}},800);
 })();
