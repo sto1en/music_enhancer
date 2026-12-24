@@ -5,7 +5,7 @@
  const studio=document.body.classList.contains("studio");
  let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,settingsRead=0,rateStatus=null,rateFailure="";
  const help={
-   hardstyle:"Темп 1.15×. Плотная ударная бочка с коротким низким телом без металлического писка.",
+   hardstyle:"Темп 1.15×. Ударные сэмплы ArcTis срабатывают на обнаруженные удары оригинала.",
    phonk:"Глубокий бас и характерное насыщение исходного звука.",
    kpop:"Яркие верхние частоты и акцент на присутствии вокала.",
    concert:"Пространственная реверберация концертного зала.",
@@ -77,6 +77,7 @@
    $("bassControls").hidden=settings.effect!=="bass";
    for(const k of ["bassStrength","tabVolume"]){$(k).value=Math.round(settings[k]*100);$(k+"Value").value=Math.round(settings[k]*100)+"%";}
    $("effectHelp").textContent=help[settings.effect]+(PROFILES[settings.effect].dsp&&!["active","waiting","bypass"].includes(status.state)?" Подключите звук вкладки.":"");
+   $("hardstyleControls").hidden=settings.effect!=="hardstyle";$("hardstyleKick").value=settings.hardstyleKick;
    $("lofiControls").hidden=settings.effect!=="lofi";$("spatialControls").hidden=settings.effect!=="spatial";$("manualControls").hidden=settings.effect!=="manual";
    $("lofiStyle").value=settings.lofiStyle;$("ambience").value=Math.round(settings.ambience*100);$("ambienceValue").value=Math.round(settings.ambience*100)+"%";$("ambience").disabled=settings.lofiStyle==="study";
    $("orbit").value=settings.orbitPeriod;$("orbitValue").value=settings.orbitPeriod+" с";
@@ -130,7 +131,7 @@
    const d=status.diagnostics;
    $("detail").textContent=failure||status.error||(other?"Захватывается другая вкладка. Остановите её перед подключением.":status.state==="idle"?(studio?"Для запуска откройте значок расширения на нужной вкладке.":target?"Запустите трек и подключите DSP.":"Откройте обычную веб-страницу."):(status.message||"")+(d?.style?" · "+({study:"Study Beats",vinyl:"Dusty Vinyl",rainy:"Rainy Night"}[d.style]||d.style):""));
    if(d && d.effect!==settings.effect) $("detail").textContent += " · ВНИМАНИЕ: DSP получил другой пресет: "+d.effect;
-   if(d?.kickRoute) $("detail").textContent += " · Hardstyle: "+(d.kickRoute==="worklet"?(d.kickSample?"Kick DSP · замена ударов":"Kick DSP · исходные удары, сэмпл недоступен"):"резервный DSP")+(Number.isFinite(d.kickHits)?" · обнаружено ударов: "+d.kickHits:"");
+   if(d?.kickRoute) $("detail").textContent += " · Hardstyle: "+(d.kickRoute==="worklet"?(d.kickSample?"ArcTis "+d.kickMode+" · доступно: "+d.kickAvailable.join(", "):d.kickState==="loading"?"Загрузка ArcTis…":"ArcTis недоступен · исходные удары"):"резервный DSP")+(Number.isFinite(d.kickHits)?" · обнаружено ударов: "+d.kickHits:"");
    if(d&&Number.isFinite(d.masterGain)) $("detail").textContent += " · Выходной усилитель: "+Math.round(d.masterGain*100)+"%";
    meter("inputMeter","inDb",d?.input);meter("outputMeter","outDb",d?.output);
    const desired=playback(settings).rate,r=rateStatus?.effect===settings.effect?rateStatus:null;
@@ -163,6 +164,7 @@
    $(id).addEventListener("input",()=>{$(out).value=(id==="manualRate"?Number($(id).value).toFixed(2):$(id).value)+suffix});
    $(id).addEventListener("change",()=>save({[key]:Number($(id).value)/mult}));
  }
+ $("hardstyleKick").onchange=()=>save({hardstyleKick:$("hardstyleKick").value});
  $("lofiStyle").onchange=()=>save({lofiStyle:$("lofiStyle").value});$("manualPitch").onchange=()=>save({manualPitch:$("manualPitch").checked});
  $("studio")?.addEventListener("click",()=>chrome.runtime.openOptionsPage());
  $("start").onclick=async()=>{
@@ -179,3 +181,4 @@
    paintSettings();paintStatus();await poll();void syncRate();setInterval(poll,650);
  })();
 })();
+

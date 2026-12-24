@@ -70,7 +70,7 @@
     const normalIn=gain(1),hardIn=gain(0),kickBand=gain(0),kickHP=filter("highpass",30),kickLP=filter("lowpass",180),kickDrive=ctx.createWaveShaper();kickDrive.oversample="4x";kickDrive.curve=curve(.95);
     input.connect(normalIn);normalIn.connect(pre);
     input.connect(kickHP);kickHP.connect(kickLP);kickLP.connect(kickDrive);kickDrive.connect(kickBand);kickBand.connect(pre);
-    let hardNode=null,hardBroken=false,kickHits=null;
+    let hardNode=null,hardBroken=false,kickHits=null,kickState="idle",kickAvailable=[],kickRequestMode="20";
     try{if(typeof AudioWorkletNode==="function"){hardNode=new AudioWorkletNode(ctx,"me-hardstyle-kick",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit",processorOptions:{kickSample}});input.connect(hardNode);hardNode.connect(hardIn);hardIn.connect(pre);if(hardNode.port)hardNode.port.onmessage=e=>{if(Number.isFinite(e.data?.hits))kickHits=e.data.hits};hardNode.onprocessorerror=()=>{hardBroken=true;if(!disposed)tune()}}}catch{hardNode=null}
     pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
     comp.connect(direct);direct.connect(pan);comp.connect(rev);rev.connect(wet);wet.connect(pan);
@@ -108,7 +108,10 @@
       const worklet=!!(hardNode&&!hardBroken),i=params.kick;
       set(limiter.threshold,i?-1:-2);set(limiter.release,i ? .075 : .10);
       set(normalIn.gain,worklet&&i?0:1);set(hardIn.gain,worklet&&i?1:0);set(kickBand.gain,worklet?0:.65*i);
-      if(hardNode&&!hardBroken)set(hardNode.parameters.get("intensity"),i,.012);
+      if(hardNode&&!hardBroken){
+        set(hardNode.parameters.get("intensity"),i,.012);
+        if(kickRequestMode!==config.hardstyleKick){kickRequestMode=config.hardstyleKick;hardNode.port?.postMessage({type:"mode",mode:kickRequestMode});}
+      }
       set(pre.gain,params.preamp);drive.curve=curve(params.drive);
       set(comp.threshold,params.comp?-14-params.comp*20:0);set(comp.ratio,1+params.comp*3);
       const ir=params.hall?(hallIR??=impulse(ctx,true)):roomIR;if(rev.buffer!==ir)rev.buffer=ir;
@@ -134,6 +137,12 @@
       }else{style=config.lofiStyle==="random"?"rainy":config.lofiStyle;randomAt=0}
       tune();
     }
+    function setKickSamples(samples,state){
+      if(disposed||!hardNode||hardBroken)return;
+      kickAvailable=Object.keys(samples).filter(k=>samples[k]?.length);
+      kickState=state;
+      hardNode.port?.postMessage({type:"samples",samples});
+    }
     function spectrum(){
       if(typeof output.getFloatFrequencyData!=="function")return [];
       output.getFloatFrequencyData(outSpectrum);
@@ -156,7 +165,7 @@
       }
       let bassDeltaDb=null;
       if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
-      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,kickRoute:params.kick?(hardNode&&!hardBroken?"worklet":"native"):null,kickHits:params.kick&&hardNode&&!hardBroken?kickHits:null,kickSample:!!(params.kick&&hardNode&&!hardBroken&&kickSample?.length),bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,kickRoute:params.kick?(hardNode&&!hardBroken?"worklet":"native"):null,kickHits:params.kick&&hardNode&&!hardBroken?kickHits:null,kickSample:!!(params.kick&&hardNode&&!hardBroken&&(config.hardstyleKick==="random"?kickAvailable.length:kickAvailable.includes(config.hardstyleKick))),kickAvailable,kickState,kickMode:config.hardstyleKick,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
     }
     function dispose(){
       if(disposed)return;disposed=true;
@@ -164,7 +173,8 @@
       for(const node of [source,input,output,master,mix,eqDry,eqWet,eqPre,...eqFilters,bypass,effect,normalIn,hardIn,kickHP,kickLP,kickDrive,kickBand,hardNode,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
     }
     apply(config);
-    return {apply,tick,dispose};
+    return {apply,tick,dispose,setKickSamples};
   }
   globalThis.YMDSP=Object.freeze({create,profileParameters});
 })();
+

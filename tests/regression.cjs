@@ -42,7 +42,15 @@ const run=async()=>{
    assert.ok(wet/dry>.5&&wet/dry<1.6);
    for(let j=0;j<4800;j++)assert.ok(p.sample(j%2?1:-1,1,1).every(x=>Number.isFinite(x)&&Math.abs(x)<=1));
  });
- await check("Bundled kick asset is short uncompressed PCM",()=>{const wav=fs.readFileSync(path.join(root,"Hardstyle-Kick.wav"));assert.equal(wav.toString("ascii",0,4),"RIFF");assert.equal(wav.toString("ascii",8,12),"WAVE");assert.ok(wav.length>12000&&wav.length<50000)});
+ await check("ArcTis modes use only requested loaded one-shots",()=>{
+   const p=new HardstyleKick(48000),a=new Float32Array([.1]),b=new Float32Array([.2]);p.setSamples({"9":a,"20":b});
+   assert.equal(p.chooseShot(),b);p.setMode("9");assert.equal(p.chooseShot(),a);
+   p.setMode("random");for(let j=0;j<20;j++)assert.ok([a,b].includes(p.chooseShot()));
+   p.setSamples({"9":a});p.setMode("20");assert.equal(p.chooseShot(),null);
+   p.setMode("random");assert.equal(p.chooseShot(),a);
+   assert.equal(S.normalize({hardstyleKick:"bogus"}).hardstyleKick,"20");
+   assert.equal(S.normalize({hardstyleKick:"9"}).hardstyleKick,"9");
+ });
  await check("Hardstyle one-shot plays only from source attacks, ducks bass, stops on silence and bypass",()=>{
    const rate=48000,fixture=new Float32Array(5000).fill(.25),p=new HardstyleKick(rate,fixture);
    for(let j=0;j<5000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
@@ -99,6 +107,36 @@ const run=async()=>{
    const p=new Processor(),src=[new Float32Array(128).fill(.05)],dst=[new Float32Array(128),new Float32Array(128)];
    assert.equal(p.process([src],[dst],{intensity:[0]}),true);assert.deepEqual(dst[0],src[0]);assert.deepEqual(dst[1],src[0]);
    p.process([src],[dst],{intensity:[1]});assert.ok(dst[0].some((v,j)=>Math.abs(v-src[0][j])>.01));assert.deepEqual(dst[0],dst[1]);
+ });
+ await check("ArcTis downloads only on Hardstyle, decodes and passes correct sample bank to worklet",async()=>{
+   let handler,worklet,downloads=[];
+   const track={readyState:"live",stop(){this.readyState="ended"},addEventListener(){}};
+   class Context extends AudioContext{
+     constructor(){super();this.audioWorklet={addModule:async()=>{}}}
+     async decodeAudioData(){
+       const values=new Float32Array(68000);values.fill(.4,100,17000);
+       return {sampleRate:44100,getChannelData:()=>values};
+     }
+   }
+   class Worklet extends AudioNode{
+      constructor(ctx,name){super(ctx,name);this.parameters=new Map([["intensity",new Param()]]);this.messages=[];this.port={postMessage:m=>this.messages.push(m)};worklet=this}
+   }
+   const ws=sandbox({AudioContext:Context,AudioWorkletNode:Worklet,AbortController,fetch:async(url,options)=>{downloads.push([url,options.credentials]);return {ok:true,arrayBuffer:async()=>new ArrayBuffer(16)}},
+     navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}},
+     chrome:{runtime:{id:"ext",getURL:p=>p,onMessage:{addListener:fn=>handler=fn}}},setInterval:()=>1,clearInterval(){}});
+   load(ws,"dsp-engine.js");load(ws,"offscreen.js");
+   const send=(type,data={})=>new Promise(resolve=>handler({target:"YM_OFFSCREEN",type,...data},{id:"ext"},resolve));
+   await send("START",{tabId:1,streamId:"mock",settings:{effect:"bass"}});assert.equal(downloads.length,0);
+   await send("CONFIG",{settings:{effect:"hardstyle",hardstyleKick:"9"}});
+   await new Promise(r=>setTimeout(r,10));
+   assert.equal(downloads.length,2);assert.ok(downloads.every(([url,cred])=>url.startsWith("https://cdn.freesound.org/previews/")&&cred==="omit"));
+   assert.ok(worklet.messages.some(m=>m.type==="mode"&&m.mode==="9"));
+   const samples=worklet.messages.filter(m=>m.type==="samples").at(-1).samples;
+   assert.ok(samples["9"].length>15000&&samples["9"].length<17000&&samples["20"].length>15000);
+   assert.equal(samples["9"].at(-1),0);
+   const r=await send("STATUS");assert.equal(r.status.diagnostics.kickSample,true);
+   await send("CONFIG",{settings:{effect:"hardstyle",hardstyleKick:"20"}});assert.equal(downloads.length,2);
+   await send("STOP");
  });
  await check("EQ defaults and clamps invalid bands",()=>{assert.equal(S.normalize().eqEnabled,false);assert.equal(S.normalize().eqBands.length,10);assert.equal(S.normalize({eqBands:[99,-99,NaN]}).eqBands.join(","),"12,-12,0,0,0,0,0,0,0,0")});
  await check("EQ independent of preset and bypass restored",()=>{dsp.apply({effect:"nightcore",eqEnabled:true,eqBands:[6]});assert.equal(dsp.tick().bypass,false);assert.equal(ctx.nodes.filter(n=>n.type==="peaking").at(-10).gain.value,6);assert.equal(S.playback({effect:"nightcore",eqEnabled:true}).rate,1.3);dsp.apply({effect:"nightcore",eqEnabled:false,eqBands:[6]});assert.equal(dsp.tick().bypass,true);assert.ok(reachable(source,ctx.destination))});
@@ -227,3 +265,4 @@ const run=async()=>{
  console.log("Total:",count,"passed. Mock integration tests; not a real Edge audio render.");
 };
 run().catch(()=>process.exitCode=1);
+
