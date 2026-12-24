@@ -38,7 +38,7 @@
     try {
       let result = await chrome.runtime.sendNativeMessage(host, {action});
       if (action === "status" && result?.state?.status === "updated on disk (reload pending)"
-          && loadedBuildAt !== "__ME_BUILD_AT__") {
+          && loadedBuildAt !== ["__ME","BUILD","AT__"].join("_")) {
         try { result = await chrome.runtime.sendNativeMessage(host, {action:"reloaded", builtAt:loadedBuildAt}); }
         catch (_) { /* Keep the pending status when confirmation fails. */ }
       }

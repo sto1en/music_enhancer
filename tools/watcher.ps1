@@ -101,8 +101,8 @@ function Copy-Build([string]$target) {
   '{"dev":true,"commit":"' + (Get-HeadCommit) + '","builtAt":"' + $builtAt + '"}' | Set-Content -Path (Join-Path $target ".dev-build.json") -Encoding UTF8
   $updaterUi = Join-Path $target "updater-ui.js"
   if (Test-Path $updaterUi) {
-    $script = Get-Content $updaterUi -Raw
-    $script.Replace("__ME_BUILD_AT__", $builtAt) | Set-Content -Path $updaterUi -Encoding UTF8
+    $script = [IO.File]::ReadAllText($updaterUi, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($updaterUi, $script.Replace("__ME_BUILD_AT__", $builtAt), (New-Object Text.UTF8Encoding($false)))
   }
   $manifestPath = Join-Path $target "manifest.json"
   $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
