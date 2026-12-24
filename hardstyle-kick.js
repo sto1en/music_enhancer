@@ -39,7 +39,7 @@
           if(this.pos>=0){this.previous=this.pos;this.previousLevel=this.level;this.fade=this.fadeLength;}
           this.pos=0;
           // Scale a fixed recorded one-shot to the source impact, not to an independent rhythm.
-          this.level=clamp(.17+this.fast*2.7,.19,.64);
+          this.level=clamp(.24+this.fast*3.1,.25,.68);
         }
       }
       let sample=0;
@@ -55,7 +55,7 @@
       const elapsed=this.captureLength-this.capture;
       const envelope=this.capture>0?Math.sin(Math.PI*.5*Math.min(1,(elapsed+1)/(this.rate*.002)))*Math.exp(-elapsed/(this.rate*.032)):0;
       const replacing=this.shot&&(this.pos>=0||this.previous>=0);
-      const target=replacing ? .86*i : 0;
+      const target=replacing ? .79*i : 0;
       this.duck+=(target-this.duck)*(target>this.duck?this.duckUp:this.duckDown);
       for(let c=0;c<2;c++){
         const x=c===0?left:right,body=this.lp[c]-this.sub[c],click=this.attack[c]-this.lp[c];
