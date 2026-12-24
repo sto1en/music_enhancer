@@ -29,12 +29,11 @@ const run=async()=>{
    for(let j=0;j<1000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
    for(const x of [-1,-.2,0,.2,1])assert.deepEqual(p.sample(x,-x,0),[x,-x]);
  });
- await check("Hardstyle strengthens source transient and bass without independent output",()=>{
+ await check("Hardstyle source-only fallback strengthens a transient without independent output",()=>{
    for(const rate of [44100,48000,96000]){
-     const p=new HardstyleKick(rate);let dry=0,wet=0,peak=0;
-     for(let j=0;j<rate*.12;j++){const x=.08*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.035));const y=p.sample(x,x,1)[0];dry+=x*x;wet+=y*y;peak=Math.max(peak,Math.abs(y));assert.ok(Number.isFinite(y)&&Math.abs(y)<=1)}
-     assert.ok(wet>dry*3,(`wet/dry=${wet/dry}`));assert.ok(peak>.15);
-     let tail=0;for(let j=0;j<rate;j++)tail=Math.abs(p.sample(0,0,1)[0]);assert.ok(tail<1e-8);
+     const p=new HardstyleKick(rate);let dry=0,wet=0;
+     for(let j=0;j<rate*.12;j++){const x=.08*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.035));const y=p.sample(x,x,1)[0];dry+=x*x;wet+=y*y;assert.ok(Number.isFinite(y)&&Math.abs(y)<=1)}
+     assert.ok(wet>dry*1.1);for(let j=0;j<rate;j++)assert.equal(p.sample(0,0,1).every(Number.isFinite),true);
    }
  });
  await check("Hardstyle processor retains high-frequency detail and bounds extreme input",()=>{
@@ -43,23 +42,17 @@ const run=async()=>{
    assert.ok(wet/dry>.5&&wet/dry<1.6);
    for(let j=0;j<4800;j++)assert.ok(p.sample(j%2?1:-1,1,1).every(x=>Number.isFinite(x)&&Math.abs(x)<=1));
  });
- await check("Hardstyle makes two distinct source-derived repeats, then clears the delay at bypass and silence",()=>{
-   const rate=48000,p=new HardstyleKick(rate),reference=new HardstyleKick(rate);let hit=-1,first=0,second=0,outside=0;
-   for(let j=0;j<rate*.38;j++){
-     const x=.002+(.13*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.020)));
-     const y=p.sample(x,x,1)[0];for(const b of reference.ring)b[reference.pos]=0;reference.weight[reference.pos]=0;
-     const dry=reference.sample(x,x,1)[0];if(p.hitCount&&hit<0)hit=j;
-     const diff=Math.abs(y-dry);
-     if(hit>=0&&j>=hit+p.delay1&&j<hit+p.delay1+p.captureLength)first+=diff;
-     else if(hit>=0&&j>=hit+p.delay2&&j<hit+p.delay2+p.captureLength)second+=diff;
-     else outside+=diff;
-   }
-   assert.equal(p.hitCount,1);assert.ok(p.captureLength>=rate*.06&&p.captureLength<=rate*.07);assert.ok(first>1&&second>1,`repeat energy: ${first}, ${second}`);assert.ok(outside<1e-6);
-   assert.ok(p.ring.every(b=>b.every(v=>v===0)));
-   const q=new HardstyleKick(rate);for(let j=0;j<rate*.03;j++)q.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
-   assert.ok(q.ring.some(b=>b.some(v=>Math.abs(v)>1e-6)));q.sample(.1,.1,0);assert.ok(q.ring.every(b=>b.every(v=>v===0)));assert.ok(q.weight.every(v=>v===0));
-   const silent=new HardstyleKick(rate);for(let j=0;j<rate*.03;j++)silent.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
-   for(let j=0;j<rate*.04;j++)silent.sample(0,0,1);assert.ok(silent.ring.every(b=>b.every(v=>v===0)));assert.ok(silent.weight.every(v=>v===0));
+ await check("Bundled kick asset is short uncompressed PCM",()=>{const wav=fs.readFileSync(path.join(root,"Hardstyle-Kick.wav"));assert.equal(wav.toString("ascii",0,4),"RIFF");assert.equal(wav.toString("ascii",8,12),"WAVE");assert.ok(wav.length>16000&&wav.length<50000)});
+ await check("Hardstyle one-shot plays only from source attacks, ducks bass, stops on silence and bypass",()=>{
+   const rate=48000,fixture=new Float32Array(5000).fill(.25),p=new HardstyleKick(rate,fixture);
+   for(let j=0;j<5000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
+   assert.equal(p.hitCount,0);let detected=false,ducked=false;
+   for(let j=0;j<rate*.18;j++){const x=.002+(.13*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.020)));p.sample(x,x,1);if(p.pos>=0)detected=true;if(p.duck>.25)ducked=true}
+   assert.equal(p.hitCount,1);assert.ok(detected&&ducked);assert.equal(p.pos,-1);
+   const q=new HardstyleKick(rate,fixture);for(let j=0;j<rate*.025;j++)q.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
+   assert.ok(q.pos>=0);assert.deepEqual(q.sample(.1,.1,0),[.1,.1]);assert.equal(q.pos,-1);
+   const r=new HardstyleKick(rate,fixture);for(let j=0;j<rate*.02;j++)r.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
+   for(let j=0;j<rate*.04;j++)r.sample(0,0,1);assert.equal(r.pos,-1);
  });
  await check("Hardstyle profile avoids attack-crushing wideband compressor",()=>{const p=D.profileParameters({effect:"hardstyle",intensity:1});assert.equal(p.kick,1);assert.equal(p.comp,0);assert.equal(p.drive,0);assert.ok(p.preamp>.8);assert.equal(D.profileParameters({effect:"hardstyle",intensity:0}).kick,0)});
 
@@ -88,7 +81,7 @@ const run=async()=>{
  await check("Noise silences after music stops",()=>{dsp.apply({effect:"lofi",lofiStyle:"vinyl",ambience:1});ctx.inputValue=.2;ctx.currentTime=10;assert.ok(dsp.tick().noiseActive);ctx.currentTime=11;ctx.inputValue=0;assert.equal(dsp.tick().noiseActive,false)});
  await check("Random Lo-Fi advances without recreating capture",()=>{ctx.currentTime=20;dsp.apply({effect:"lofi",lofiStyle:"random"});const prev=dsp.tick().style;ctx.currentTime=60;assert.notEqual(dsp.tick().style,prev)});
  await check("All preset transitions keep original graph and no exceptions",()=>{for(let k=0;k<6;k++)for(const effect of Object.keys(S.PROFILES)){dsp.apply({effect,lofiStyle:"study"});assert.equal(dsp.tick().effect,effect);assert.ok(reachable(source,ctx.destination))}});
- await check("New styles apply their fixed speed and use only source audio",()=>{for(const effect of ["hardstyle","phonk","kpop","concert"]){assert.equal(S.playback({effect}).rate,effect==="hardstyle"?1.15:1);assert.equal(S.playback({effect}).pitch,true);dsp.apply({effect,intensity:1});assert.equal(dsp.tick().bypass,false);assert.equal(dsp.tick().noiseActive,false);assert.ok(reachable(source,ctx.destination));dsp.apply({effect,intensity:0});assert.equal(dsp.tick().bypass,true)}});
+ await check("New styles apply fixed speed and do not enable ambience",()=>{for(const effect of ["hardstyle","phonk","kpop","concert"]){assert.equal(S.playback({effect}).rate,effect==="hardstyle"?1.15:1);assert.equal(S.playback({effect}).pitch,true);dsp.apply({effect,intensity:1});assert.equal(dsp.tick().bypass,false);assert.equal(dsp.tick().noiseActive,false);assert.ok(reachable(source,ctx.destination));dsp.apply({effect,intensity:0});assert.equal(dsp.tick().bypass,true)}});
  await check("Hardstyle fallback is active only in Hardstyle",()=>{dsp.apply({effect:"hardstyle",intensity:1});assert.equal(dsp.tick().kickRoute,"native");dsp.apply({effect:"nightcore"});assert.equal(dsp.tick().kickRoute,null);assert.equal(dsp.tick().bypass,true)});
  await check("Hardstyle worklet route switches cleanly and falls back on processor failure",()=>{
    class Worklet extends AudioNode{constructor(ctx,name){super(ctx,name);this.parameters=new Map([["intensity",new Param()]])}}

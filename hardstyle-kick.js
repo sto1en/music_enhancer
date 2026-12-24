@@ -1,22 +1,21 @@
-/* Source-only kick transient processor. No oscillator, beat, or sample synthesis. */
+/* Source-triggered one-shot kick replacement. No free-running beat, oscillator or feedback. */
 (() => {
   "use strict";
   const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
   class HardstyleKick {
-    constructor(rate){
-      this.fast=0;this.slow=0;this.lp=[0,0];this.sub=[0,0];this.attack=[0,0];this.dc=[0,0];
+    constructor(rate,shot=null){
+      this.rate=rate;this.shot=shot?.length?shot:null;this.pos=-1;this.previous=-1;this.previousLevel=0;this.fade=0;
+      this.level=0;this.duck=0;this.gate=0;this.silent=0;
+      this.fast=0;this.slow=0;this.lp=[0,0];this.sub=[0,0];this.attack=[0,0];
       this.lowA=1-Math.exp(-2*Math.PI*180/rate);
       this.subA=1-Math.exp(-2*Math.PI*28/rate);
       this.attackA=1-Math.exp(-2*Math.PI*1300/rate);
-      this.satA=1-Math.exp(-2*Math.PI*650/rate);this.sat=[0,0];this.gate=0;this.gateA=1-Math.exp(-1/(rate*.004));
-      this.dcA=1-Math.exp(-2*Math.PI*22/rate);
       this.fastUp=1-Math.exp(-1/(rate*.0015));this.fastDown=1-Math.exp(-1/(rate*.018));
       this.slowUp=1-Math.exp(-1/(rate*.055));this.slowDown=1-Math.exp(-1/(rate*.13));
-      this.out=[0,0];
-      // A finite, non-feedback delay of detected source transients only.
-      this.rate=rate;this.clock=0;this.lastHit=-rate;this.armed=true;this.capture=0;this.hitCount=0;
-      this.captureLength=Math.round(rate*.064);this.delay1=Math.round(rate*.10);this.delay2=Math.round(rate*.20);
-      this.ringSize=Math.ceil(rate*.65);this.ring=[new Float32Array(this.ringSize),new Float32Array(this.ringSize)];this.weight=new Float32Array(this.ringSize);this.pos=0;this.inactive=true;this.silent=0;
+      this.duckUp=1-Math.exp(-1/(rate*.0025));this.duckDown=1-Math.exp(-1/(rate*.018));
+      this.gateA=1-Math.exp(-1/(rate*.004));this.fadeLength=Math.max(1,Math.round(rate*.006));
+      this.out=[0,0];this.clock=0;this.lastHit=-rate;this.armed=true;this.hitCount=0;this.capture=0;
+      this.captureLength=Math.round(rate*.06);
     }
     sample(left,right,intensity){
       const i=clamp(Number.isFinite(intensity)?intensity:0,0,1);
@@ -30,49 +29,41 @@
       const onset=clamp((this.fast-1.10*this.slow)/(.012+.85*this.slow),0,1)*clamp((this.fast-.003)/.012,0,1);
       const hasInput=Math.max(Math.abs(left),Math.abs(right))>1e-6;
       this.silent=hasInput?0:this.silent+1;
-      this.gate+=this.gateA*((this.silent<this.rate*.009?1:0)-this.gate);
       const active=i>0&&this.silent<this.rate*.025;
-      if(!active&&!this.inactive){for(const b of this.ring)b.fill(0);this.weight.fill(0);this.capture=0;this.armed=true;this.lastHit=-this.rate;}
-      this.inactive=!active;
+      this.gate+=this.gateA*((active?1:0)-this.gate);
+      if(!active){this.pos=-1;this.previous=-1;this.capture=0;this.fade=0;this.armed=true;}
       if(onset<.19)this.armed=true;
-      if(active&&hasInput&&this.armed&&onset>.42&&this.fast>.007&&this.clock-this.lastHit>this.rate*.085){
-        const interval=(this.clock-this.lastHit)/this.rate;
-        // Adapt spacing to actual detected attacks, never a free-running beat clock.
-        const spacing=interval>=.25&&interval<=.75?clamp(interval/3,.075,.19):.10;
-        this.delay1=Math.round(this.rate*spacing);this.delay2=2*this.delay1;
+      if(active&&hasInput&&this.armed&&onset>.40&&this.fast>.007&&this.clock-this.lastHit>this.rate*.09){
         this.lastHit=this.clock;this.hitCount++;this.capture=this.captureLength;this.armed=false;
+        if(this.shot){
+          if(this.pos>=0){this.previous=this.pos;this.previousLevel=this.level;this.fade=this.fadeLength;}
+          this.pos=0;
+          // Scale a fixed recorded one-shot to the source impact, not to an independent rhythm.
+          this.level=clamp(.17+this.fast*2.7,.19,.64);
+        }
+      }
+      let sample=0;
+      if(this.pos>=0&&this.shot){
+        sample=this.shot[this.pos]*this.level;
+        if(++this.pos>=this.shot.length)this.pos=-1;
+      }
+      if(this.previous>=0&&this.shot&&this.fade>0){
+        sample+=this.shot[this.previous]*this.previousLevel*(this.fade/this.fadeLength);
+        this.previous++;this.fade--;
+        if(this.previous>=this.shot.length||this.fade===0)this.previous=-1;
       }
       const elapsed=this.captureLength-this.capture;
-      const envelope=this.capture>0?Math.sin(Math.PI*.5*Math.min(1,(elapsed+1)/(this.rate*.0025)))*Math.sin(Math.PI*.5*Math.min(1,this.capture/(this.rate*.012)))*Math.exp(-elapsed/(this.rate*.055)):0;
-      const attackEnv=envelope*Math.exp(-elapsed/(this.rate*.012));
-      const delayedWeight=clamp(this.weight[this.pos],0,1);this.weight[this.pos]=0;
-      const a=(this.pos+this.delay1)%this.ringSize,b=(this.pos+this.delay2)%this.ringSize;
-      if(active&&envelope>0){this.weight[a]+=envelope*.84;this.weight[b]+=envelope*.60;}
-      // Crossfade in the bass band rather than superimposing competing low-frequency phases.
-      const repeatGate=active?this.gate*(1-.80*envelope):0;
-      const duck=delayedWeight*repeatGate*.75*i*i;
+      const envelope=this.capture>0?Math.sin(Math.PI*.5*Math.min(1,(elapsed+1)/(this.rate*.002)))*Math.exp(-elapsed/(this.rate*.032)):0;
+      const replacing=this.shot&&(this.pos>=0||this.previous>=0);
+      const target=replacing ? .86*i : 0;
+      this.duck+=(target-this.duck)*(target>this.duck?this.duckUp:this.duckDown);
       for(let c=0;c<2;c++){
         const x=c===0?left:right,body=this.lp[c]-this.sub[c],click=this.attack[c]-this.lp[c];
-        // Saturate and compress only the source kick band; leave its transient dynamic.
-        const shaped=.46*Math.tanh(body*6);
-        this.sat[c]+=this.satA*(shaped-this.sat[c]);
-        this.dc[c]+=this.dcA*(this.sat[c]-this.dc[c]);
-        const saturated=this.sat[c]-this.dc[c];
-        // Steady bass is not the focus: harden the short attack more than its sustain.
-        const kick=body*(1+.18*i+.70*envelope)+.9*envelope*(saturated-body);
-        const punch=kick+.95*attackEnv*click;
-        const ring=this.ring[c],echo=ring[this.pos];ring[this.pos]=0;
-        if(active&&envelope>0){
-          // Copy only the existing hit's short, filtered waveform. No synthesized kick or feedback.
-          const fragment=(.5*body+.85*saturated)*envelope+.55*click*attackEnv;
-          ring[a]+=fragment*.84;ring[b]+=fragment*.60;
-        }
-        const repeats=echo*repeatGate;
-        const y=x+i*(punch-body)-duck*kick+i*i*repeats;
-        // Soft ceiling leaves normal attacks untouched; no wideband gain pumping.
+        // No delayed copies of original bass. With no sample, retain a dry source-only transient effect.
+        const y=this.shot?x-this.lp[c]*this.duck+sample*i*this.gate:x+i*envelope*(.7*body+.48*click);
         const magnitude=Math.abs(y);this.out[c]=i===0?x:magnitude<=.86?y:Math.sign(y)*(.86+.13*Math.tanh((magnitude-.86)/.13));
       }
-      if(this.capture>0)this.capture--;this.pos=(this.pos+1)%this.ringSize;this.clock++;
+      if(this.capture>0)this.capture--;this.clock++;
       return this.out;
     }
   }
@@ -80,7 +71,7 @@
   if(typeof registerProcessor==="function"){
     class KickProcessor extends AudioWorkletProcessor {
       static get parameterDescriptors(){return [{name:"intensity",defaultValue:0,minValue:0,maxValue:1,automationRate:"k-rate"}]}
-      constructor(){super();this.kick=new HardstyleKick(sampleRate);this.reportAt=0}
+      constructor(options){super();this.kick=new HardstyleKick(sampleRate,options?.processorOptions?.kickSample);this.reportAt=0}
       process(inputs,outputs,parameters){
         const src=inputs[0],dst=outputs[0];if(!dst?.length)return true;
         const l=src?.[0],r=src?.[1]||l,i=parameters.intensity[0];
