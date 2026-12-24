@@ -5,7 +5,7 @@
  const studio=document.body.classList.contains("studio");
  let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,settingsRead=0,rateStatus=null,rateFailure="";
  const help={
-   hardstyle:"Темп 1.15×, резкая атака и два коротких повтора исходного удара без длинного хвоста.",
+   hardstyle:"Темп 1.15×, плотное тело исходного кика и два плавно сведённых повтора.",
    phonk:"Глубокий бас и характерное насыщение исходного звука.",
    kpop:"Яркие верхние частоты и акцент на присутствии вокала.",
    concert:"Пространственная реверберация концертного зала.",

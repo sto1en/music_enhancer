@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Music Enhancer",
   "short_name": "Music Enhancer",
-  "version": "5.1.8",
+  "version": "5.1.9",
   "description": "Audio effects and volume for browser tabs.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -64,5 +64,5 @@
     }
   ],
   "options_page": "studio.html",
-  "version_name": "5.1.8-dev"
+  "version_name": "5.1.9-dev"
 }

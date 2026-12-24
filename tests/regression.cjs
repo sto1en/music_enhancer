@@ -45,21 +45,21 @@ const run=async()=>{
  });
  await check("Hardstyle makes two distinct source-derived repeats, then clears the delay at bypass and silence",()=>{
    const rate=48000,p=new HardstyleKick(rate),reference=new HardstyleKick(rate);let hit=-1,first=0,second=0,outside=0;
-   for(let j=0;j<rate*.32;j++){
+   for(let j=0;j<rate*.38;j++){
      const x=.002+(.13*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.020)));
-     const y=p.sample(x,x,1)[0];for(const b of reference.ring)b[reference.pos]=0;
+     const y=p.sample(x,x,1)[0];for(const b of reference.ring)b[reference.pos]=0;reference.weight[reference.pos]=0;
      const dry=reference.sample(x,x,1)[0];if(p.hitCount&&hit<0)hit=j;
      const diff=Math.abs(y-dry);
      if(hit>=0&&j>=hit+p.delay1&&j<hit+p.delay1+p.captureLength)first+=diff;
      else if(hit>=0&&j>=hit+p.delay2&&j<hit+p.delay2+p.captureLength)second+=diff;
      else outside+=diff;
    }
-   assert.equal(p.hitCount,1);assert.ok(p.captureLength<=rate*.03);assert.ok(first>1&&second>1,`repeat energy: ${first}, ${second}`);assert.ok(outside<1e-6);
+   assert.equal(p.hitCount,1);assert.ok(p.captureLength>=rate*.06&&p.captureLength<=rate*.07);assert.ok(first>1&&second>1,`repeat energy: ${first}, ${second}`);assert.ok(outside<1e-6);
    assert.ok(p.ring.every(b=>b.every(v=>v===0)));
    const q=new HardstyleKick(rate);for(let j=0;j<rate*.03;j++)q.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
-   assert.ok(q.ring.some(b=>b.some(v=>Math.abs(v)>1e-6)));q.sample(.1,.1,0);assert.ok(q.ring.every(b=>b.every(v=>v===0)));
+   assert.ok(q.ring.some(b=>b.some(v=>Math.abs(v)>1e-6)));q.sample(.1,.1,0);assert.ok(q.ring.every(b=>b.every(v=>v===0)));assert.ok(q.weight.every(v=>v===0));
    const silent=new HardstyleKick(rate);for(let j=0;j<rate*.03;j++)silent.sample(.13*Math.sin(2*Math.PI*75*j/rate),.1,1);
-   for(let j=0;j<rate*.04;j++)silent.sample(0,0,1);assert.ok(silent.ring.every(b=>b.every(v=>v===0)));
+   for(let j=0;j<rate*.04;j++)silent.sample(0,0,1);assert.ok(silent.ring.every(b=>b.every(v=>v===0)));assert.ok(silent.weight.every(v=>v===0));
  });
  await check("Hardstyle profile avoids attack-crushing wideband compressor",()=>{const p=D.profileParameters({effect:"hardstyle",intensity:1});assert.equal(p.kick,1);assert.equal(p.comp,0);assert.equal(p.drive,0);assert.ok(p.preamp>.8);assert.equal(D.profileParameters({effect:"hardstyle",intensity:0}).kick,0)});
 

@@ -106,7 +106,7 @@
       params=profileParameters(config,style);
       set(hp.frequency,params.hp);set(lp.frequency,Math.min(ctx.sampleRate*.48,params.lp));set(low.frequency,params.lowHz);set(low.gain,params.low);set(mid.frequency,params.midHz);set(mid.Q,params.midQ);set(mid.gain,params.mid);set(high.gain,params.high);
       const worklet=!!(hardNode&&!hardBroken),i=params.kick;
-      set(limiter.threshold,i?-1:-2);set(limiter.release,i ? .045 : .10);
+      set(limiter.threshold,i?-1:-2);set(limiter.release,i ? .075 : .10);
       set(normalIn.gain,worklet&&i?0:1);set(hardIn.gain,worklet&&i?1:0);set(kickBand.gain,worklet?0:.65*i);
       if(hardNode&&!hardBroken)set(hardNode.parameters.get("intensity"),i,.012);
       set(pre.gain,params.preamp);drive.curve=curve(params.drive);
