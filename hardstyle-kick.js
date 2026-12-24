@@ -39,7 +39,7 @@
           if(this.pos>=0){this.previous=this.pos;this.previousLevel=this.level;this.fade=this.fadeLength;}
           this.pos=0;
           // Scale a fixed recorded one-shot to the source impact, not to an independent rhythm.
-          this.level=clamp(.24+this.fast*3.1,.25,.68);
+          this.level=clamp(.27+this.fast*3.1,.28,.68);
         }
       }
       let sample=0;

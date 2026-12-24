@@ -42,7 +42,7 @@ const run=async()=>{
    assert.ok(wet/dry>.5&&wet/dry<1.6);
    for(let j=0;j<4800;j++)assert.ok(p.sample(j%2?1:-1,1,1).every(x=>Number.isFinite(x)&&Math.abs(x)<=1));
  });
- await check("Bundled kick asset is short uncompressed PCM",()=>{const wav=fs.readFileSync(path.join(root,"Hardstyle-Kick.wav"));assert.equal(wav.toString("ascii",0,4),"RIFF");assert.equal(wav.toString("ascii",8,12),"WAVE");assert.ok(wav.length>16000&&wav.length<50000)});
+ await check("Bundled kick asset is short uncompressed PCM",()=>{const wav=fs.readFileSync(path.join(root,"Hardstyle-Kick.wav"));assert.equal(wav.toString("ascii",0,4),"RIFF");assert.equal(wav.toString("ascii",8,12),"WAVE");assert.ok(wav.length>12000&&wav.length<50000)});
  await check("Hardstyle one-shot plays only from source attacks, ducks bass, stops on silence and bypass",()=>{
    const rate=48000,fixture=new Float32Array(5000).fill(.25),p=new HardstyleKick(rate,fixture);
    for(let j=0;j<5000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
