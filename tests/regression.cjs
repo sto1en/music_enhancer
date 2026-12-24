@@ -24,7 +24,7 @@ const run=async()=>{
  const w=sandbox();load(w,"dsp-engine.js");
  const S=w.YMSettings,D=w.YMDSP;
  await check("Fixed profile speeds",()=>{for(const [effect,rate,pitch] of [["off",1,true],["nightcore",1.3,false],["slowed",.8,false],["lofi",1,true],["bass",1,true],["spatial",1,true]]){const p=S.playback({effect,manualRate:1.75});assert.equal(p.rate,rate);assert.equal(p.pitch,pitch)}});
- await check("Invalid profile and non-finite settings sanitized",()=>{assert.equal(S.normalize({effect:"hardstyle"}).effect,"off");assert.equal(S.normalize({intensity:NaN}).intensity,.8);assert.equal(S.normalize({orbitPeriod:999}).orbitPeriod,14);assert.equal(S.isMusic("https://example.com/"),true);assert.equal(S.isMusic("edge://settings/"),false)});
+ await check("Invalid profile and non-finite settings sanitized",()=>{assert.equal(S.normalize({effect:"not-a-profile"}).effect,"off");assert.equal(S.normalize({intensity:NaN}).intensity,.8);assert.equal(S.normalize({orbitPeriod:999}).orbitPeriod,14);assert.equal(S.isMusic("https://example.com/"),true);assert.equal(S.isMusic("edge://settings/"),false)});
  await check("Phone has strongly audible target filter",()=>{const p=D.profileParameters({effect:"telephone"});assert.equal(p.hp,480);assert.equal(p.lp,2800);assert.equal(p.bypass,false)});
  await check("Five profiles have explicit distinct settings",()=>{assert.equal(D.profileParameters({effect:"nightcore"}).bypass,true);assert.ok(D.profileParameters({effect:"slowed"}).wet>.3);assert.ok(D.profileParameters({effect:"bass"}).low>7);assert.ok(D.profileParameters({effect:"spatial"}).pan>.5);assert.ok(D.profileParameters({effect:"lofi"}).lp<12000)});
  await check("Zero intensity is bypass in all DSP profiles",()=>{for(const effect of ["telephone","slowed","lofi","bass","spatial"])assert.equal(D.profileParameters({effect,intensity:0}).bypass,true)});
@@ -71,7 +71,7 @@ const run=async()=>{
  const bridge=sandbox({Date:class extends Date{static now(){return 2000}},setInterval:fn=>{heartbeat=fn;return 1},
    chrome:{storage:{local:{get:(key,cb)=>callback=cb},onChanged:{addListener:fn=>storageListener=fn}},
    runtime:{sendMessage:async msg=>{reported.push(msg)}}}});
- vm.runInContext('window=globalThis;window.postMessage=(m)=>sent.push(m);window.addEventListener=(name,fn)=>bridgeMessage=fn',Object.assign(bridge,{sent,bridgeMessage:null}));
+ vm.runInContext('window=globalThis;window.postMessage=(m)=>sent.push(m);window.addEventListener=(name,fn)=>{if(name==="message"&&!bridgeMessage)bridgeMessage=fn}',Object.assign(bridge,{sent,bridgeMessage:null}));
  load(bridge,"bridge.js");
  await check("Bridge loads saved rate using callback and propagates changed profile",()=>{
    callback({[S.KEY]:{effect:"nightcore"}});assert.equal(sent.at(-1).config.effect,"nightcore");
