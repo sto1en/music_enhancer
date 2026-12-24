@@ -23,6 +23,28 @@ function reachable(from,to,visited=new Set()){if(from===to)return true;if(visite
 const run=async()=>{
  const w=sandbox();load(w,"dsp-engine.js");
  const S=w.YMSettings,D=w.YMDSP;
+ const {HardstyleKick}=require("../hardstyle-kick.js");
+ await check("Hardstyle processor preserves silence and exact zero-intensity bypass",()=>{
+   const p=new HardstyleKick(48000);
+   for(let j=0;j<1000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
+   for(const x of [-1,-.2,0,.2,1])assert.deepEqual(p.sample(x,-x,0),[x,-x]);
+ });
+ await check("Hardstyle strengthens source transient and bass without independent output",()=>{
+   for(const rate of [44100,48000,96000]){
+     const p=new HardstyleKick(rate);let dry=0,wet=0,peak=0;
+     for(let j=0;j<rate*.12;j++){const x=.08*Math.sin(2*Math.PI*75*j/rate)*Math.exp(-j/(rate*.035));const y=p.sample(x,x,1)[0];dry+=x*x;wet+=y*y;peak=Math.max(peak,Math.abs(y));assert.ok(Number.isFinite(y)&&Math.abs(y)<=1)}
+     assert.ok(wet>dry*3,(`wet/dry=${wet/dry}`));assert.ok(peak>.15);
+     let tail=0;for(let j=0;j<rate;j++)tail=Math.abs(p.sample(0,0,1)[0]);assert.ok(tail<1e-8);
+   }
+ });
+ await check("Hardstyle processor retains high-frequency detail and bounds extreme input",()=>{
+   const p=new HardstyleKick(48000);let dry=0,wet=0;
+   for(let j=0;j<4800;j++){const x=.1*Math.sin(2*Math.PI*5000*j/48000),y=p.sample(x,-x,1);assert.ok(Math.abs(y[0]+y[1])<1e-8);dry+=x*x;wet+=y[0]*y[0]}
+   assert.ok(wet/dry>.5&&wet/dry<1.6);
+   for(let j=0;j<4800;j++)assert.ok(p.sample(j%2?1:-1,1,1).every(x=>Number.isFinite(x)&&Math.abs(x)<=1));
+ });
+ await check("Hardstyle profile avoids attack-crushing wideband compressor",()=>{const p=D.profileParameters({effect:"hardstyle",intensity:1});assert.equal(p.kick,1);assert.equal(p.comp,0);assert.equal(p.drive,0);assert.ok(p.preamp>.8);assert.equal(D.profileParameters({effect:"hardstyle",intensity:0}).kick,0)});
+
  await check("Fixed profile speeds",()=>{for(const [effect,rate,pitch] of [["off",1,true],["nightcore",1.3,false],["slowed",.8,false],["lofi",1,true],["bass",1,true],["spatial",1,true]]){const p=S.playback({effect,manualRate:1.75});assert.equal(p.rate,rate);assert.equal(p.pitch,pitch)}});
  await check("Invalid profile and non-finite settings sanitized",()=>{assert.equal(S.normalize({effect:"not-a-profile"}).effect,"off");assert.equal(S.normalize({intensity:NaN}).intensity,.8);assert.equal(S.normalize({orbitPeriod:999}).orbitPeriod,14);assert.equal(S.isMusic("https://example.com/"),true);assert.equal(S.isMusic("edge://settings/"),false)});
  await check("Phone has strongly audible target filter",()=>{const p=D.profileParameters({effect:"telephone"});assert.equal(p.hp,480);assert.equal(p.lp,2800);assert.equal(p.bypass,false)});
@@ -49,6 +71,24 @@ const run=async()=>{
  await check("Random Lo-Fi advances without recreating capture",()=>{ctx.currentTime=20;dsp.apply({effect:"lofi",lofiStyle:"random"});const prev=dsp.tick().style;ctx.currentTime=60;assert.notEqual(dsp.tick().style,prev)});
  await check("All preset transitions keep original graph and no exceptions",()=>{for(let k=0;k<6;k++)for(const effect of Object.keys(S.PROFILES)){dsp.apply({effect,lofiStyle:"study"});assert.equal(dsp.tick().effect,effect);assert.ok(reachable(source,ctx.destination))}});
  await check("New styles preserve native speed and use only source audio",()=>{for(const effect of ["hardstyle","phonk","kpop","concert"]){assert.equal(S.playback({effect}).rate,1);assert.equal(S.playback({effect}).pitch,true);dsp.apply({effect,intensity:1});assert.equal(dsp.tick().bypass,false);assert.equal(dsp.tick().noiseActive,false);assert.ok(reachable(source,ctx.destination));dsp.apply({effect,intensity:0});assert.equal(dsp.tick().bypass,true)}});
+ await check("Hardstyle fallback is active only in Hardstyle",()=>{dsp.apply({effect:"hardstyle",intensity:1});assert.equal(dsp.tick().kickRoute,"native");dsp.apply({effect:"nightcore"});assert.equal(dsp.tick().kickRoute,null);assert.equal(dsp.tick().bypass,true)});
+ await check("Hardstyle worklet route switches cleanly and falls back on processor failure",()=>{
+   class Worklet extends AudioNode{constructor(ctx,name){super(ctx,name);this.parameters=new Map([["intensity",new Param()]])}}
+   const ws=sandbox({AudioWorkletNode:Worklet});load(ws,"dsp-engine.js");
+   const c=new AudioContext(),s=c.createMediaStreamSource(),d=ws.YMDSP.create(c,s);
+   const node=c.nodes.find(n=>n.kind==="me-hardstyle-kick"),wet=node.edges[0];
+   d.apply({effect:"hardstyle",intensity:1});assert.equal(wet.gain.value,1);assert.equal(node.parameters.get("intensity").value,1);assert.equal(d.tick().kickRoute,"worklet");
+   d.apply({effect:"slowed"});assert.equal(wet.gain.value,0);assert.equal(node.parameters.get("intensity").value,0);assert.equal(d.tick().kickRoute,null);
+   d.apply({effect:"hardstyle",intensity:.5});node.onprocessorerror();assert.equal(wet.gain.value,0);assert.equal(d.tick().kickRoute,"native");assert.ok(reachable(s,c.destination));d.dispose();
+ });
+ await check("Worklet registers real processor and renders source samples",()=>{
+   let Processor;
+   const vmw=vm.createContext({sampleRate:48000,AudioWorkletProcessor:class{},registerProcessor:(name,p)=>{assert.equal(name,"me-hardstyle-kick");Processor=p}});
+   load(vmw,"hardstyle-kick.js");
+   const p=new Processor(),src=[new Float32Array(128).fill(.05)],dst=[new Float32Array(128),new Float32Array(128)];
+   assert.equal(p.process([src],[dst],{intensity:[0]}),true);assert.deepEqual(dst[0],src[0]);assert.deepEqual(dst[1],src[0]);
+   p.process([src],[dst],{intensity:[1]});assert.ok(dst[0].some((v,j)=>Math.abs(v-src[0][j])>.01));assert.deepEqual(dst[0],dst[1]);
+ });
  await check("EQ defaults and clamps invalid bands",()=>{assert.equal(S.normalize().eqEnabled,false);assert.equal(S.normalize().eqBands.length,10);assert.equal(S.normalize({eqBands:[99,-99,NaN]}).eqBands.join(","),"12,-12,0,0,0,0,0,0,0,0")});
  await check("EQ independent of preset and bypass restored",()=>{dsp.apply({effect:"nightcore",eqEnabled:true,eqBands:[6]});assert.equal(dsp.tick().bypass,false);assert.equal(ctx.nodes.filter(n=>n.type==="peaking").at(-10).gain.value,6);assert.equal(S.playback({effect:"nightcore",eqEnabled:true}).rate,1.3);dsp.apply({effect:"nightcore",eqEnabled:false,eqBands:[6]});assert.equal(dsp.tick().bypass,true);assert.ok(reachable(source,ctx.destination))});
  await check("Disposal disconnects and stops all source nodes",()=>{dsp.dispose();assert.equal(source.edges.length,0);assert.ok(ctx.nodes.filter(n=>n.started).every(n=>n.stopped));assert.equal(dsp.tick(),null)});

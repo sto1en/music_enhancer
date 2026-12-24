@@ -8,9 +8,9 @@
   };
   function profileParameters(settings,actualStyle){
     const c=normalize(settings),i=c.intensity;
-    const p={bypass:true,hp:20,lp:22000,low:0,lowHz:105,mid:0,midHz:1200,midQ:.9,high:0,drive:0,wet:0,pan:0,period:c.orbitPeriod,noise:"off",noiseLevel:0,preamp:1,comp:0};
+    const p={bypass:true,hp:20,lp:22000,low:0,lowHz:105,mid:0,midHz:1200,midQ:.9,high:0,drive:0,wet:0,pan:0,period:c.orbitPeriod,noise:"off",noiseLevel:0,preamp:1,comp:0,kick:0};
     if(i){
-    if(c.effect==="hardstyle")Object.assign(p,{bypass:false,hp:30,low:7*i,lowHz:85,mid:6*i,midHz:125,midQ:1.35,high:2*i,drive:.32*i,preamp:Math.pow(10,-11*i/20),comp:.65*i});
+    if(c.effect==="hardstyle")Object.assign(p,{bypass:false,hp:24,high:1.2*i,preamp:1-.12*i,kick:i});
     if(c.effect==="phonk")Object.assign(p,{bypass:false,hp:25,low:11*i,lowHz:70,mid:4*i,midHz:900,midQ:1.1,high:-3*i,drive:.48*i,preamp:Math.pow(10,-12*i/20),comp:.32*i});
     if(c.effect==="kpop")Object.assign(p,{bypass:false,hp:35,low:2*i,lowHz:110,mid:4*i,midHz:2500,midQ:.75,high:3*i,wet:.06*i,preamp:Math.pow(10,-5*i/20),comp:.28*i});
     if(c.effect==="concert")Object.assign(p,{bypass:false,low:1.5*i,high:-2*i,wet:.72*i,preamp:1-.15*i,hall:true});
@@ -67,7 +67,12 @@
     source.connect(input);
     const mix=gain(1),eqDry=gain(1),eqWet=gain(0),eqPre=gain(1);
     input.connect(bypass);bypass.connect(mix);
-    input.connect(pre);pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
+    const normalIn=gain(1),hardIn=gain(0),kickBand=gain(0),kickHP=filter("highpass",30),kickLP=filter("lowpass",180),kickDrive=ctx.createWaveShaper();kickDrive.oversample="4x";kickDrive.curve=curve(.95);
+    input.connect(normalIn);normalIn.connect(pre);
+    input.connect(kickHP);kickHP.connect(kickLP);kickLP.connect(kickDrive);kickDrive.connect(kickBand);kickBand.connect(pre);
+    let hardNode=null,hardBroken=false;
+    try{if(typeof AudioWorkletNode==="function"){hardNode=new AudioWorkletNode(ctx,"me-hardstyle-kick",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit"});input.connect(hardNode);hardNode.connect(hardIn);hardIn.connect(pre);hardNode.onprocessorerror=()=>{hardBroken=true;if(!disposed)tune()}}}catch{hardNode=null}
+    pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
     comp.connect(direct);direct.connect(pan);comp.connect(rev);rev.connect(wet);wet.connect(pan);
     noiseFilter.connect(noiseGain);noiseGain.connect(pan);
     osc.connect(depth);depth.connect(pan.pan);osc.start();
@@ -100,6 +105,9 @@
     function tune(){
       params=profileParameters(config,style);
       set(hp.frequency,params.hp);set(lp.frequency,Math.min(ctx.sampleRate*.48,params.lp));set(low.frequency,params.lowHz);set(low.gain,params.low);set(mid.frequency,params.midHz);set(mid.Q,params.midQ);set(mid.gain,params.mid);set(high.gain,params.high);
+      const worklet=!!(hardNode&&!hardBroken),i=params.kick;
+      set(normalIn.gain,worklet&&i?0:1);set(hardIn.gain,worklet&&i?1:0);set(kickBand.gain,worklet?0:.65*i);
+      if(hardNode&&!hardBroken)set(hardNode.parameters.get("intensity"),i,.012);
       set(pre.gain,params.preamp);drive.curve=curve(params.drive);
       set(comp.threshold,params.comp?-14-params.comp*20:0);set(comp.ratio,1+params.comp*3);
       const ir=params.hall?(hallIR??=impulse(ctx,true)):roomIR;if(rev.buffer!==ir)rev.buffer=ir;
@@ -147,12 +155,12 @@
       }
       let bassDeltaDb=null;
       if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
-      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,kickRoute:params.kick?(hardNode&&!hardBroken?"worklet":"native"):null,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
     }
     function dispose(){
       if(disposed)return;disposed=true;
       try{osc.stop()}catch{};if(noiseSource)try{noiseSource.stop()}catch{};
-      for(const node of [source,input,output,master,mix,eqDry,eqWet,eqPre,...eqFilters,bypass,effect,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
+      for(const node of [source,input,output,master,mix,eqDry,eqWet,eqPre,...eqFilters,bypass,effect,normalIn,hardIn,kickHP,kickLP,kickDrive,kickBand,hardNode,pre,hp,low,mid,high,lp,drive,comp,direct,rev,wet,pan,osc,depth,limiter,noiseFilter,noiseGain,noiseSource])try{node?.disconnect()}catch{}
     }
     apply(config);
     return {apply,tick,dispose};

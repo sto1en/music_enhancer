@@ -5,7 +5,7 @@
  const studio=document.body.classList.contains("studio");
  let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,settingsRead=0,rateStatus=null,rateFailure="";
  const help={
-   hardstyle:"Плотный бас, насыщение и компрессия исходного трека. Без наложения чужого бита.",
+   hardstyle:"Усиление атаки исходной бочки, насыщенный низ и жёсткий хвост. Без дополнительного бита.",
    phonk:"Глубокий бас и характерное насыщение исходного звука.",
    kpop:"Яркие верхние частоты и акцент на присутствии вокала.",
    concert:"Пространственная реверберация концертного зала.",
@@ -130,6 +130,7 @@
    const d=status.diagnostics;
    $("detail").textContent=failure||status.error||(other?"Захватывается другая вкладка. Остановите её перед подключением.":status.state==="idle"?(studio?"Для запуска откройте значок расширения на нужной вкладке.":target?"Запустите трек и подключите DSP.":"Откройте обычную веб-страницу."):(status.message||"")+(d?.style?" · "+({study:"Study Beats",vinyl:"Dusty Vinyl",rainy:"Rainy Night"}[d.style]||d.style):""));
    if(d && d.effect!==settings.effect) $("detail").textContent += " · ВНИМАНИЕ: DSP получил другой пресет: "+d.effect;
+   if(d?.kickRoute) $("detail").textContent += " · Hardstyle: "+(d.kickRoute==="worklet"?"Kick DSP":"резервный DSP");
    if(d&&Number.isFinite(d.masterGain)) $("detail").textContent += " · Выходной усилитель: "+Math.round(d.masterGain*100)+"%";
    meter("inputMeter","inDb",d?.input);meter("outputMeter","outDb",d?.output);
    const desired=playback(settings).rate,r=rateStatus?.effect===settings.effect?rateStatus:null;

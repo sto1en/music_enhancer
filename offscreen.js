@@ -57,6 +57,8 @@
      if(session!==s||sequence!==token){stopStream(s.stream);throw Error("Захват отменён")}
      if(!s.stream.getAudioTracks().some(t=>t.readyState==="live"))throw Error("Edge не предоставил живую аудиодорожку");
      s.ctx=new AudioContext({latencyHint:"playback"});
+     if(s.ctx.audioWorklet)try{await bounded(s.ctx.audioWorklet.addModule(chrome.runtime.getURL("hardstyle-kick.js")),1800,"Hardstyle module timeout")}catch(e){console.warn("Hardstyle: native fallback",err(e))}
+     if(session!==s||sequence!==token)throw Error("Захват отменён");
      const source=s.ctx.createMediaStreamSource(s.stream);
      s.dsp=YMDSP.create(s.ctx,source);
      s.dsp.apply(config);
