@@ -275,6 +275,7 @@ function Do-Update([string]$reason) {
       $local = (git rev-parse HEAD 2>$null).Trim()
       $remote = (git rev-parse $remoteRef 2>$null).Trim()
       if ($local -ne $remote) {
+        $beforeMerge = $local
         # fast-forward only
         $prev3 = $ErrorActionPreference; $ErrorActionPreference = "Continue"
         git merge --ff-only $remoteRef 2>$null | Out-Null
@@ -288,7 +289,9 @@ function Do-Update([string]$reason) {
           Save-State $state
           return $false
         }
-        Write-Log "Pulled ${branch}: $local -> $remote"
+        $afterMerge = (git rev-parse HEAD 2>$null).Trim()
+        if ($afterMerge -ne $beforeMerge) { Write-Log "Pulled ${branch}: $beforeMerge -> $afterMerge" }
+        else { Write-Log "Local $branch already contains $remoteRef." }
       } else {
         Write-Log "No new commits on $remoteRef."
       }
@@ -454,7 +457,15 @@ while ($true) {
       $local = Get-HeadCommitFull
       $installed = ""
       try { $installed = (Get-Content (Join-Path $devBuild ".dev-build.json") -Raw | ConvertFrom-Json).commit } catch {}
-      if ($remote -and $local -and ($remote -ne $local -or $installed -ne (Get-HeadCommit))) {
+      $remoteAhead = $false
+      if ($remote -and $local -and $remote -ne $local) {
+        Push-Location $repo
+        try {
+          git merge-base --is-ancestor $remote $local 2>$null
+          $remoteAhead = ($LASTEXITCODE -ne 0)
+        } finally { Pop-Location }
+      }
+      if ($remote -and $local -and ($remoteAhead -or $installed -ne (Get-HeadCommit))) {
         Write-Log "New remote commit detected: $local -> $remote"
         Do-Update "remote change"
       } else {
