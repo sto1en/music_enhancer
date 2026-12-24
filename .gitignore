@@ -22,3 +22,5 @@ dist/
 tools/logs/
 tools/state.json
 tools/command.txt
+
+/tools/.native-command-*.tmp

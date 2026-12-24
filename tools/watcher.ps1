@@ -219,7 +219,9 @@ function Get-RemoteHead {
   try {
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     git fetch origin $branch 2>$null | Out-Null
+    $fetchCode = $LASTEXITCODE
     $ErrorActionPreference = $prev
+    if ($fetchCode -ne 0) { return "" }
     $remote = (git rev-parse "origin/$branch" 2>$null).Trim()
     if ($LASTEXITCODE -ne 0) { return "" }
     return $remote
@@ -251,13 +253,24 @@ function Do-Update([string]$reason) {
     git fetch origin $branch 2>$null | Out-Null
     $fetchCode = $LASTEXITCODE
     $ErrorActionPreference = $prev
+    if ($fetchCode -ne 0) {
+      $state.status = "fetch failed"
+      $state.lastError = "Git fetch failed; keeping previous build."
+      Save-State $state
+      Write-Log $state.lastError
+      return $false
+    }
     $remoteRef = "origin/$branch"
     $prev2 = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     $remoteExists = git rev-parse --verify $remoteRef 2>$null
     $verifyCode = $LASTEXITCODE
     $ErrorActionPreference = $prev2
     if ($verifyCode -ne 0) {
-      Write-Log "Remote branch $remoteRef not found (fetch exit $fetchCode). Using local $branch."
+      $state.status = "fetch failed"
+      $state.lastError = "Remote branch $remoteRef not found; keeping previous build."
+      Save-State $state
+      Write-Log $state.lastError
+      return $false
     } else {
       $local = (git rev-parse HEAD 2>$null).Trim()
       $remote = (git rev-parse $remoteRef 2>$null).Trim()
@@ -435,23 +448,26 @@ while ($true) {
 
     $state = Read-State
     $state.lastCheck = (Get-Date -Format "o")
-    if (-not $state.paused) {
+    if (-not $state.paused -and $state.buildMode -ne "stable") {
       # check remote
       $remote = Get-RemoteHead
       $local = Get-HeadCommitFull
-      if ($remote -and $local -and ($remote -ne $local -or ($state.buildMode -eq 'dev' -and $state.lastCommit -ne (Get-HeadCommit)))) {
+      $installed = ""
+      try { $installed = (Get-Content (Join-Path $devBuild ".dev-build.json") -Raw | ConvertFrom-Json).commit } catch {}
+      if ($remote -and $local -and ($remote -ne $local -or $installed -ne (Get-HeadCommit))) {
         Write-Log "New remote commit detected: $local -> $remote"
         Do-Update "remote change"
       } else {
         $state = Read-State
-        if ($state.status -notmatch "blocked|failed|stable|pending") { $state.status = "watching (no changes)" }
+        if (-not $remote) { $state.status = "fetch failed"; $state.lastError = "Cannot reach origin/$branch." }
+        elseif ($state.status -notmatch "blocked|failed|stable|pending") { $state.status = "watching (no changes)" }
         $state.version = Get-RepoVersion
         $state.lastCommit = Get-HeadCommit
         $state.lastCommitTime = Get-HeadCommitTime
         Save-State $state
       }
     } else {
-      $state.status = "paused"
+      $state.status = if ($state.buildMode -eq "stable") { "stable build active" } else { "paused" }
       Save-State $state
     }
   } catch {

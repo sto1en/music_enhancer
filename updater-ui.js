@@ -1,0 +1,38 @@
+(() => {
+  "use strict";
+  const host = "ru.sto1en.music_enhancer_updater";
+  const status = document.getElementById("updateStatus");
+  const detail = document.getElementById("updateDetail");
+  const button = document.getElementById("updateNow");
+  if (!status || !detail || !button) return;
+  let busy = false;
+  function paint(reply) {
+    if (!reply || !reply.ok) {
+      status.textContent = "Обновлятор недоступен";
+      detail.textContent = reply?.error || "Установите локальный помощник через tools/Install-MusicEnhancerUpdater.cmd.";
+      button.disabled = true;
+      return;
+    }
+    const s = reply.state || {};
+    const updating = reply.queued || /updating|testing|reloading|initial build/i.test(s.status || "");
+    status.textContent = updating ? "Обновление выполняется…" : /blocked|failed|error|pending/i.test(s.status || "") ? "Требуется внимание" : "Локальный обновлятор";
+    detail.textContent = [s.version ? "v" + s.version : "", s.lastCommit || "", s.status || "", s.lastError || ""].filter(Boolean).join(" · ") || "Готов к проверке";
+    if (reply.queued) detail.textContent = "Команда в очереди · " + detail.textContent;
+    button.disabled = updating || reply.online !== true;
+    if (!reply.online) detail.textContent += " · Запустите Music Enhancer Dev в трее.";
+  }
+  async function send(action) {
+    if (busy) return;
+    busy = true;
+    if (action === "update") { button.disabled = true; status.textContent = "Запрашиваем обновление…"; }
+    try {
+      const result = await chrome.runtime.sendNativeMessage(host, {action});
+      paint(result);
+    } catch (_) {
+      paint({ok:false,error:"Нет связи с локальным помощником. Запустите установку tools/Install-MusicEnhancerUpdater.cmd."});
+    } finally { busy = false; }
+  }
+  button.addEventListener("click", () => { void send("update"); });
+  void send("status");
+  setInterval(() => { void send("status"); }, 5000);
+})();
