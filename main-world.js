@@ -1,14 +1,14 @@
 (() => {
   "use strict";
   if(window.__YM_RATE_CONTROL_V501__||window.__YM_RATE_V5__||window.__ymEnhancerV47||window.__ymEnhancerV48)return;
-  const {normalize,playback}=YMSettings;
+  const {normalize}=YMSettings;
   let config=normalize(),ready=false;
   const proto=HTMLMediaElement.prototype, rate=Object.getOwnPropertyDescriptor(proto,"playbackRate"),
     def=Object.getOwnPropertyDescriptor(proto,"defaultPlaybackRate"), nativePlay=proto.play;
   const seen=new Set(), remembered=new WeakMap(), samples=new WeakMap();
   const pitchKey=["preservesPitch","webkitPreservesPitch","mozPreservesPitch"].find(k=>k in proto);
   const pitchDesc=pitchKey?Object.getOwnPropertyDescriptor(proto,pitchKey):null;
-  const desired=()=>playback(config);
+  const desired=()=>globalThis.YMSettings.playback(config);
   const now=()=>typeof performance!=="undefined"?performance.now():Date.now();
   function track(el){
     if(!(el instanceof HTMLMediaElement)||seen.has(el))return;

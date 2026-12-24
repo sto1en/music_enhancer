@@ -93,7 +93,15 @@ async function syncRate(tabId){
    await chrome.scripting.executeScript({target,world:"MAIN",files:["settings.js","main-world.js"]});
    results=await dispatch();
  }
+ const wanted=YMSettings.playback(config).rate;
+ const stale=rs=>rs.some(r=>r.result?.status?.effect===config.effect&&Number.isFinite(r.result.status.requested)&&Math.abs(r.result.status.requested-wanted)>.001);
+ // New controllers read the current table; older controllers keep a closed-over table until page reload.
+ if(stale(results)){
+   await chrome.scripting.executeScript({target,world:"MAIN",files:["settings.js"]});
+   results=await dispatch();
+ }
  for(const r of results)if(r.result?.status)acceptRate(tabId,r.frameId??0,r.result.status);
+ if(stale(results))return {ok:false,rate:getRate(tabId),error:"Старая таблица скорости. Обновите вкладку Ctrl+Shift+R."};
  if(results.some(r=>r.result?.status))return {ok:true,rate:getRate(tabId)};
  const result=results.find(r=>r.result?.oldHook)?.result;
  return {ok:false,error:result?.oldHook?"Обновите вкладку Ctrl+Shift+R: в ней остался старый обработчик.":"Обработчик скорости не подключён."};

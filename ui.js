@@ -136,7 +136,9 @@
    const desired=playback(settings).rate,r=rateStatus?.effect===settings.effect?rateStatus:null;
    const actual=r?.playing&&Number.isFinite(r.actual)?r.actual.toFixed(2)+"×":"—";
    const tempo=Number.isFinite(r?.observed)?" · ход трека ≈ "+r.observed.toFixed(2)+"×":"";
-   $("rateStatus").textContent=rateFailure||("Скорость: цель "+desired.toFixed(2)+"× · плеер "+actual+tempo+(r?.playing?"":r?" · ожидание воспроизведения":" · нет данных от плеера"));
+   const mismatch=r&&Number.isFinite(r.requested)&&Math.abs(r.requested-desired)>.001;
+   const warning=mismatch?" · Старая таблица скорости: Ctrl+Shift+R":r?.playing&&Number.isFinite(r.actual)&&Math.abs(r.actual-desired)>.025?" · Скорость не применена":"";
+   $("rateStatus").textContent=rateFailure||("Скорость: цель "+desired.toFixed(2)+"× · плеер "+actual+tempo+(r?.playing?"":r?" · ожидание воспроизведения":" · нет данных от плеера")+warning);
    $("bassStatus").hidden=settings.effect!=="bass";
    $("bassStatus").textContent=d?.effect==="bass"&&Number.isFinite(d.bassDeltaDb)?"Низ/середина: "+(d.bassDeltaDb>=0?"+":"")+d.bassDeltaDb.toFixed(1)+" dB (вход → выход)":"Усиление баса: измерение при наличии сигнала.";
    $("effectHelp").textContent=help[settings.effect]+(PROFILES[settings.effect].dsp&&!connected?" Подключите звук вкладки.":"");

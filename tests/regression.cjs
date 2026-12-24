@@ -204,6 +204,15 @@ const run=async()=>{
    await new Promise(r=>setTimeout(r,10));
    assert.equal(buttons[2].active,true);
  });
+ await check("Stale settings table is not reported as successfully synced",async()=>{stored={effect:"hardstyle"};const r=await ask("RATE_SYNC",{tabId:1});assert.equal(r.ok,false);assert.match(r.error,/Ctrl[+]Shift[+]R/)});
+ await check("Updater preserves verified pending state on mismatched reload confirmation",async()=>{
+   const elements={};let reloads=0;
+   const document={getElementById:id=>elements[id]??=( {textContent:"",disabled:false,addEventListener(name,fn){this[name]=fn}} )};
+   const pending={ok:true,online:true,queued:false,state:{version:"5.1.6",lastTest:"PASS",status:"updated on disk (reload pending)",lastUpdate:"new"}};
+   const w=sandbox({document,setInterval:()=>1,chrome:{runtime:{getManifest:()=>({version:"5.1.5"}),reload:()=>reloads++,sendNativeMessage:async(host,msg)=>msg.action==="reloaded"?{ok:false,error:"Reload confirmation does not match the verified build"}:pending}}});
+   vm.runInContext(fs.readFileSync(path.join(root,"updater-ui.js"),"utf8").replace("__ME_BUILD_AT__","old-build"),w);
+   await new Promise(r=>setTimeout(r,5));assert.equal(elements.updateNow.disabled,false);assert.match(elements.updateStatus.textContent,/перезагрузка/);assert.match(elements.updateDetail.textContent,/5.1.5.*5.1.6/);elements.updateNow.click();assert.equal(reloads,1);
+ });
  console.log("Total:",count,"passed. Mock integration tests; not a real Edge audio render.");
 };
 run().catch(()=>process.exitCode=1);
