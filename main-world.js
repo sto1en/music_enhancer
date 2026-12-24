@@ -2,13 +2,17 @@
   "use strict";
   if(window.__YM_RATE_CONTROL_V501__||window.__YM_RATE_V5__||window.__ymEnhancerV47||window.__ymEnhancerV48)return;
   const {normalize}=YMSettings;
-  let config=normalize(),ready=false;
+  let config=normalize(),ready=false,adaptiveRate=null,adaptiveUntil=0;
   const proto=HTMLMediaElement.prototype, rate=Object.getOwnPropertyDescriptor(proto,"playbackRate"),
     def=Object.getOwnPropertyDescriptor(proto,"defaultPlaybackRate"), nativePlay=proto.play;
   const seen=new Set(), remembered=new WeakMap(), samples=new WeakMap();
   const pitchKey=["preservesPitch","webkitPreservesPitch","mozPreservesPitch"].find(k=>k in proto);
   const pitchDesc=pitchKey?Object.getOwnPropertyDescriptor(proto,pitchKey):null;
-  const desired=()=>globalThis.YMSettings.playback(config);
+  const desired=()=>{
+    const target=globalThis.YMSettings.playback(config);
+    if(config.effect==="hardstyle"&&config.hardstyleAuto&&adaptiveRate!==null&&Date.now()<adaptiveUntil)return {...target,rate:adaptiveRate};
+    return target;
+  };
   const now=()=>typeof performance!=="undefined"?performance.now():Date.now();
   function track(el){
     if(!(el instanceof HTMLMediaElement)||seen.has(el))return;
@@ -95,7 +99,7 @@
     }
     active.sort((a,b)=>Number(b.observed!=null)-Number(a.observed!=null));
     const a=active[0];
-    const status={version:"5.0.1",effect:config.effect,requested:t.rate,actual:a?.actual??null,pitch:a?.pitch??null,observed:a?.observed??null,playing:active.length>0,mediaCount:seen.size,activeCount:active.length};
+    const status={version:"5.0.1",effect:config.effect,adaptive:config.effect==="hardstyle"&&config.hardstyleAuto&&adaptiveRate!==null&&Date.now()<adaptiveUntil,requested:t.rate,actual:a?.actual??null,pitch:a?.pitch??null,observed:a?.observed??null,playing:active.length>0,mediaCount:seen.size,activeCount:active.length};
     try{window.postMessage({type:"YM_V5_RATE_STATUS",status},"*")}catch{}
     return status;
   }
@@ -104,10 +108,18 @@
     if(next.effect!==config.effect||next.manualRate!==config.manualRate||next.manualPitch!==config.manualPitch)
       for(const el of seen)samples.delete(el);
     if(ready&&JSON.stringify(next)===JSON.stringify(config))return report();
+    if(next.effect!=="hardstyle"||!next.hardstyleAuto){adaptiveRate=null;adaptiveUntil=0;}
     config=next;ready=true;scan();for(const el of seen)apply(el);return report();
   }
+  function setHardstyleRate(value){
+    if(value===null){adaptiveRate=null;adaptiveUntil=0;for(const el of seen)apply(el);return report();}
+    if(config.effect!=="hardstyle"||!config.hardstyleAuto||!Number.isFinite(value)||value<.85||value>1.55)return report();
+    adaptiveRate=value;adaptiveUntil=Date.now()+10000;
+    for(const el of seen)apply(el);
+    return report();
+  }
   window.__YM_RATE_V5__=true;
-  window.__YM_RATE_CONTROL_V501__=Object.freeze({configure});
+  window.__YM_RATE_CONTROL_V501__=Object.freeze({configure,setHardstyleRate});
   window.addEventListener("message",e=>{
     if(e.source!==window||e.data?.type!=="YM_V5_RATE_SETTINGS")return;
     configure(e.data.config);
@@ -115,3 +127,4 @@
   setInterval(()=>{if(ready){for(const el of seen)if(!el.paused)apply(el)}},100);
   setInterval(()=>{if(ready){scan();report()}},800);
 })();
+

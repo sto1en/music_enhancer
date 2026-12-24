@@ -5,7 +5,7 @@
  const studio=document.body.classList.contains("studio");
  let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,settingsRead=0,rateStatus=null,rateFailure="";
  const help={
-   hardstyle:"Темп 1.15×. Ударные сэмплы ArcTis срабатывают на обнаруженные удары оригинала.",
+   hardstyle:"Автотемп около 155 BPM (до определения — 1.15×). Ударные сэмплы ArcTis срабатывают на обнаруженные удары оригинала.",
    phonk:"Глубокий бас и характерное насыщение исходного звука.",
    kpop:"Яркие верхние частоты и акцент на присутствии вокала.",
    concert:"Пространственная реверберация концертного зала.",
@@ -75,9 +75,9 @@
    $("intensity").value=Math.round(settings.intensity*100);$("intensityValue").value=Math.round(settings.intensity*100)+"%";
    $("intensity").disabled=!PROFILES[settings.effect].dsp;
    $("bassControls").hidden=settings.effect!=="bass";
-   for(const k of ["bassStrength","tabVolume"]){$(k).value=Math.round(settings[k]*100);$(k+"Value").value=Math.round(settings[k]*100)+"%";}
+   for(const k of ["bassStrength","tabVolume","hardstyleStrength"]){$(k).value=Math.round(settings[k]*100);$(k+"Value").value=Math.round(settings[k]*100)+"%";}
    $("effectHelp").textContent=help[settings.effect]+(PROFILES[settings.effect].dsp&&!["active","waiting","bypass"].includes(status.state)?" Подключите звук вкладки.":"");
-   $("hardstyleControls").hidden=settings.effect!=="hardstyle";$("hardstyleKick").value=settings.hardstyleKick;
+   $("hardstyleControls").hidden=settings.effect!=="hardstyle";$("hardstyleKick").value=settings.hardstyleKick;$("hardstyleAuto").checked=settings.hardstyleAuto;
    $("lofiControls").hidden=settings.effect!=="lofi";$("spatialControls").hidden=settings.effect!=="spatial";$("manualControls").hidden=settings.effect!=="manual";
    $("lofiStyle").value=settings.lofiStyle;$("ambience").value=Math.round(settings.ambience*100);$("ambienceValue").value=Math.round(settings.ambience*100)+"%";$("ambience").disabled=settings.lofiStyle==="study";
    $("orbit").value=settings.orbitPeriod;$("orbitValue").value=settings.orbitPeriod+" с";
@@ -132,9 +132,11 @@
    $("detail").textContent=failure||status.error||(other?"Захватывается другая вкладка. Остановите её перед подключением.":status.state==="idle"?(studio?"Для запуска откройте значок расширения на нужной вкладке.":target?"Запустите трек и подключите DSP.":"Откройте обычную веб-страницу."):(status.message||"")+(d?.style?" · "+({study:"Study Beats",vinyl:"Dusty Vinyl",rainy:"Rainy Night"}[d.style]||d.style):""));
    if(d && d.effect!==settings.effect) $("detail").textContent += " · ВНИМАНИЕ: DSP получил другой пресет: "+d.effect;
    if(d?.kickRoute) $("detail").textContent += " · Hardstyle: "+(d.kickRoute==="worklet"?(d.kickSample?"ArcTis "+d.kickMode+" · доступно: "+d.kickAvailable.join(", "):d.kickState==="loading"?"Загрузка ArcTis…":"ArcTis недоступен · исходные удары"):"резервный DSP")+(Number.isFinite(d.kickHits)?" · обнаружено ударов: "+d.kickHits:"");
+   if(d?.kickAnalysis&&settings.effect==="hardstyle") $("detail").textContent += " · Фаза: "+({intro:"вступление",build:"разгон",drop:"дроп",breakdown:"пауза"}[d.kickAnalysis.section]||"анализ")+" · Дропов: "+d.kickAnalysis.dropId+(Number.isFinite(d.kickAnalysis.bpm)?" · вход ≈ "+Math.round(d.kickAnalysis.bpm)+" BPM":" · анализ BPM");
    if(d&&Number.isFinite(d.masterGain)) $("detail").textContent += " · Выходной усилитель: "+Math.round(d.masterGain*100)+"%";
    meter("inputMeter","inDb",d?.input);meter("outputMeter","outDb",d?.output);
-   const desired=playback(settings).rate,r=rateStatus?.effect===settings.effect?rateStatus:null;
+   const r=rateStatus?.effect===settings.effect?rateStatus:null;
+   const desired=settings.effect==="hardstyle"&&settings.hardstyleAuto&&r?.adaptive&&Number.isFinite(r.requested)?r.requested:playback(settings).rate;
    const actual=r?.playing&&Number.isFinite(r.actual)?r.actual.toFixed(2)+"×":"—";
    const tempo=Number.isFinite(r?.observed)?" · ход трека ≈ "+r.observed.toFixed(2)+"×":"";
    const mismatch=r&&Number.isFinite(r.requested)&&Math.abs(r.requested-desired)>.001;
@@ -160,10 +162,11 @@
    finally{polling=false;paintStatus()}
  }
  for(const b of buttons)b.addEventListener("click",()=>save({effect:b.dataset.effect}));
- for(const [id,key,mult,out,suffix] of [["bassStrength","bassStrength",100,"bassStrengthValue","%"],["tabVolume","tabVolume",100,"tabVolumeValue","%"],["intensity","intensity",100,"intensityValue","%"],["ambience","ambience",100,"ambienceValue","%"],["orbit","orbitPeriod",1,"orbitValue"," с"],["manualRate","manualRate",1,"manualValue","×"]]){
+ for(const [id,key,mult,out,suffix] of [["hardstyleStrength","hardstyleStrength",100,"hardstyleStrengthValue","%"],["bassStrength","bassStrength",100,"bassStrengthValue","%"],["tabVolume","tabVolume",100,"tabVolumeValue","%"],["intensity","intensity",100,"intensityValue","%"],["ambience","ambience",100,"ambienceValue","%"],["orbit","orbitPeriod",1,"orbitValue"," с"],["manualRate","manualRate",1,"manualValue","×"]]){
    $(id).addEventListener("input",()=>{$(out).value=(id==="manualRate"?Number($(id).value).toFixed(2):$(id).value)+suffix});
    $(id).addEventListener("change",()=>save({[key]:Number($(id).value)/mult}));
  }
+ $("hardstyleAuto").onchange=()=>save({hardstyleAuto:$("hardstyleAuto").checked});
  $("hardstyleKick").onchange=()=>save({hardstyleKick:$("hardstyleKick").value});
  $("lofiStyle").onchange=()=>save({lofiStyle:$("lofiStyle").value});$("manualPitch").onchange=()=>save({manualPitch:$("manualPitch").checked});
  $("studio")?.addEventListener("click",()=>chrome.runtime.openOptionsPage());

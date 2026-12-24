@@ -88,6 +88,10 @@
      // This is a signal-based state, not just a successful graph construction.
      const state=s.ctx.state!=="running"?"suspended":d.hasSignal&&d.outputSignal?(d.bypass?"bypass":"active"):"waiting";
      last={state,tabId:s.tabId,effect:d.effect,diagnostics:d,message:state==="active"?"DSP обрабатывает сигнал":state==="bypass"?"Сигнал идёт без фильтров":state==="suspended"?"AudioContext не запущен":"Поток подключён, ожидается входной и выходной сигнал",error:null,updatedAt:Date.now()};
+     if(state==="active"&&config.effect==="hardstyle"&&config.hardstyleAuto&&d.kickAnalysis&&Date.now()-(s.tempoReportAt||0)>=3000){
+       s.tempoReportAt=Date.now();
+       chrome.runtime.sendMessage?.({target:"YM_WORKER",type:"HARDSTYLE_ANALYSIS",tabId:s.tabId,analysis:d.kickAnalysis})?.catch(()=>{});
+     }
    }catch(e){void release("Ошибка DSP: "+err(e),"error")}
  }
  async function start({streamId,tabId,settings}){

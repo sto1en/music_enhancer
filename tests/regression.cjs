@@ -23,7 +23,50 @@ function reachable(from,to,visited=new Set()){if(from===to)return true;if(visite
 const run=async()=>{
  const w=sandbox();load(w,"dsp-engine.js");
  const S=w.YMSettings,D=w.YMDSP;
- const {HardstyleKick}=require("../hardstyle-kick.js");
+ const {HardstyleKick,HardstyleAnalysis,DropHitGate}=require("../hardstyle-kick.js");
+ await check("Hardstyle detects build, drop and breakdown without retriggering sustained energy",()=>{
+   const detector=new HardstyleAnalysis(1000);
+   const feed=(seconds,energy,bass)=>{for(let n=0;n<seconds*1000;n++)detector.sample(energy,bass);};
+   feed(3,.03,.008);assert.equal(detector.report().section,"intro");
+   feed(1,.045,.012);assert.equal(detector.report().section,"build");
+   feed(.4,.22,.13);assert.equal(detector.report().section,"drop");assert.equal(detector.report().dropId,1);
+   feed(3,.22,.13);assert.equal(detector.report().dropId,1);
+   feed(1,.015,.003);assert.equal(detector.report().section,"breakdown");
+   feed(2,.035,.01);feed(.5,.3,.2);assert.equal(detector.report().dropId,2);
+   feed(1,0,0);assert.equal(detector.report().section,"breakdown");assert.equal(detector.report().dropId,2);
+   detector.reset();assert.equal(detector.report().dropId,0);
+ });
+ await check("Hardstyle BPM estimator and target speed use measured source events",()=>{
+   const detector=new HardstyleAnalysis(1000);
+   for(let j=0;j<12;j++)detector.onset(j*480);
+   assert.ok(Math.abs(detector.report().bpm-125)<.01);
+   assert.equal(detector.report().confidence,1);
+   assert.equal(S.hardstyleTempo(125,1),1.24);
+   assert.equal(S.hardstyleTempo(155,1.15),1.15);
+   assert.equal(S.hardstyleTempo(95,1.5),1.55);
+   assert.equal(S.hardstyleTempo(null,1),null);
+ });
+ await check("Drop timing accepts existing on-grid hits and never double-triggers a recent drop anchor",()=>{
+   const gate=new DropHitGate(1000);
+   assert.equal(gate.accept(1000,false,false),true);
+   gate.drop(1070);
+   assert.equal(gate.accept(1100,true,true),false);
+   assert.equal(gate.accept(1230,true,true),false);
+   assert.equal(gate.accept(1390,true,true),true);
+   assert.equal(gate.accept(1550,true,true),false);
+   assert.equal(gate.accept(1775,true,true),true);
+   assert.equal(gate.accept(2450,true,true),true);
+   gate.reset();assert.equal(gate.accept(4000,true,true),true);
+ });
+ await check("Independent kick strength clamps and zero strength preserves original samples",()=>{
+   const p=new HardstyleKick(48000,new Float32Array(400).fill(.25));
+   p.setStrength(-1);assert.equal(p.strength,0);
+   for(const x of [-1,-.4,0,.4,1])assert.deepEqual(p.sample(x,-x,1),[x,-x]);
+   p.setStrength(3);assert.equal(p.strength,2);
+   assert.equal(S.normalize({hardstyleStrength:2.5}).hardstyleStrength,2);
+   assert.equal(S.normalize({hardstyleStrength:0}).hardstyleStrength,0);
+   assert.equal(S.normalize().hardstyleStrength,1);
+ });
  await check("Hardstyle processor preserves silence and exact zero-intensity bypass",()=>{
    const p=new HardstyleKick(48000);
    for(let j=0;j<1000;j++)assert.deepEqual(p.sample(0,0,1),[0,0]);
@@ -150,6 +193,10 @@ const run=async()=>{
    const r=await vm.runInContext(`(async()=>{const el=new HTMLMediaElement();await el.play();const send=c=>handler({source:window,data:{type:"YM_V5_RATE_SETTINGS",config:c}});send({effect:"hardstyle"});el.playbackRate=1;const a=[el.playbackRate,el.preservesPitch];send({effect:"nightcore"});const b=[el.playbackRate,el.preservesPitch];send({effect:"hardstyle"});const c=[el.playbackRate,el.preservesPitch];send({effect:"bass"});return [a,b,c,[el.playbackRate,el.preservesPitch]]})()`,main);
    assert.deepEqual(JSON.parse(JSON.stringify(r)),[[1.15,true],[1.3,false],[1.15,true],[1,true]]);
  });
+ await check("Adaptive Hardstyle speed is transient and resets when disabled",async()=>{
+   const r=await vm.runInContext(`(async()=>{const el=new HTMLMediaElement();await el.play();const c=window.__YM_RATE_CONTROL_V501__;c.configure({effect:"hardstyle"});const a=c.setHardstyleRate(1.24);el.playbackRate=1;const held=el.playbackRate;c.configure({effect:"hardstyle",hardstyleAuto:false});const b=el.playbackRate;c.configure({effect:"nightcore"});return [a.requested,a.adaptive,held,b,el.playbackRate]})()`,main);
+   assert.deepEqual(JSON.parse(JSON.stringify(r)),[1.24,true,1.24,1.15,1.3]);
+ });
  await check("Direct MAIN configure sees new detached Audio and maintains Slowed rate after site reset",async()=>{
    const r=await vm.runInContext(`(async()=>{const el=new Audio();await el.play();const c=window.__YM_RATE_CONTROL_V501__;c.configure({effect:"slowed"});el.playbackRate=1;el.events.ratechange();const status=c.configure({effect:"slowed"});return [el.playbackRate,el.preservesPitch,status.actual,status.requested,status.playing]})()`,main);
    assert.deepEqual(JSON.parse(JSON.stringify(r)),[.8,false,.8,.8,true]);
@@ -204,6 +251,7 @@ const run=async()=>{
    if(msg.type==="CONFIG"){configs++;if(captured)captured.effect=msg.settings.effect;return{ok:true,status:captured}}
  }},scripting:{executeScript:async o=>{
    if(o.files){installed=true;injects++;return [{}]}
+   if(typeof o.args[0]==="number"||o.args[0]===null)return [{result:{version:"5.0.1",effect:"hardstyle",adaptive:o.args[0]!==null,requested:o.args[0]??1.15,actual:o.args[0]??1.15,playing:true,mediaCount:1}}];
    return [{result:legacy?{oldHook:true}:installed?{status:{version:"5.0.1",effect:o.args[0].effect,actual:o.args[0].effect==="nightcore"?1.3:.8,requested:o.args[0].effect==="nightcore"?1.3:.8,playing:true,mediaCount:1}}:{oldHook:false}}]
  }},offscreen:{createDocument:async()=>{doc=true},closeDocument:async()=>{doc=false;captured=null}},tabs:{get:async id=>({id,url:id===99?"edge://settings/":"https://music.yandex.ru/"}),onRemoved:{addListener:f=>onRemoved=f},onUpdated:{addListener:f=>onUpdated=f}},storage:{local:{get:async()=>({[S.KEY]:stored}),set:async data=>{stored=data[S.KEY];onChanged({[S.KEY]:{newValue:stored}},"local")}},onChanged:{addListener:f=>onChanged=f}},tabCapture:{getCapturedTabs:async()=>[],getMediaStreamId:async()=> "token"}},importScripts:()=>{}});
  load(cw,"service-worker.js");
@@ -252,6 +300,17 @@ const run=async()=>{
    listener({[S.KEY]:{newValue:{effect:"slowed"}}},"local");
    await new Promise(r=>setTimeout(r,10));
    assert.equal(buttons[2].active,true);
+ });
+ await check("Worker applies adaptive tempo only to a live Hardstyle capture and holds it between drops",async()=>{
+   doc=true;captured={state:"active",tabId:1,effect:"hardstyle"};stored={effect:"hardstyle"};
+   message({target:"YM_WORKER",type:"RATE_REPORT",status:{version:"5.0.1",effect:"hardstyle",actual:1.15,requested:1.15,playing:true,mediaCount:1}},{id:"ext",url:"https://example.com/",tab:{id:1},frameId:0},()=>{});
+   const analysis={bpm:125,confidence:.95,dropId:1,section:"drop"};
+   const r=await ask("HARDSTYLE_ANALYSIS",{tabId:1,analysis},"offscreen.html");
+   assert.equal(r.ok,true);assert.equal(r.rate,1.43);
+   const next=await ask("HARDSTYLE_ANALYSIS",{tabId:1,analysis:{...analysis,bpm:170}},"offscreen.html");
+   assert.equal(next.rate,1.43);
+   assert.equal((await ask("HARDSTYLE_ANALYSIS",{tabId:2,analysis},"offscreen.html")).ok,false);
+   await ask("STOP");assert.equal(doc,false);
  });
  await check("Stale settings table is not reported as successfully synced",async()=>{stored={effect:"hardstyle"};const r=await ask("RATE_SYNC",{tabId:1});assert.equal(r.ok,false);assert.match(r.error,/Ctrl[+]Shift[+]R/)});
  await check("Updater preserves verified pending state on mismatched reload confirmation",async()=>{
