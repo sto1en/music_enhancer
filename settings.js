@@ -8,7 +8,7 @@
     lofi: {name:"Lo-Fi",rate:1,pitch:true,dsp:true},
     bass: {name:"Bass Boost",rate:1,pitch:true,dsp:true},
     spatial: {name:"8D Audio",rate:1,pitch:true,dsp:true},
-    hardstyle: {name:"Hardstyle",rate:1,pitch:true,dsp:true},
+    hardstyle: {name:"Hardstyle",rate:1.15,pitch:true,dsp:true},
     phonk: {name:"Brazilian Phonk",rate:1,pitch:true,dsp:true},
     kpop: {name:"K-Pop",rate:1,pitch:true,dsp:true},
     concert: {name:"Concert Hall",rate:1,pitch:true,dsp:true},
