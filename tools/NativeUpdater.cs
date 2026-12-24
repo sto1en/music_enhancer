@@ -43,7 +43,7 @@ internal static class NativeUpdater {
         var state = new Dictionary<string, object>();
         if (File.Exists(statePath)) {
             var raw = ReadJson(statePath);
-            foreach (string key in new[]{"version","lastCommit","status","lastTest","lastError","extensionReload","paused","buildMode"})
+            foreach (string key in new[]{"version","lastCommit","status","lastUpdate","lastTest","lastError","extensionReload","paused","buildMode"})
                 state[key] = Value(raw, key);
         }
         bool online = File.Exists(statePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(statePath) < TimeSpan.FromMinutes(3)

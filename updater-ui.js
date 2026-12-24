@@ -6,6 +6,8 @@
   const button = document.getElementById("updateNow");
   if (!status || !detail || !button) return;
   let busy = false;
+  let lastUpdate = "";
+  let requestedUpdateAt = null;
   function paint(reply) {
     if (!reply || !reply.ok) {
       status.textContent = "Обновлятор недоступен";
@@ -14,6 +16,13 @@
       return;
     }
     const s = reply.state || {};
+    if (requestedUpdateAt !== null && s.lastUpdate && s.lastUpdate !== requestedUpdateAt
+        && /^PASS/.test(s.lastTest || "") && s.status === "updated on disk (reload pending)") {
+      requestedUpdateAt = null;
+      chrome.runtime.reload();
+      return;
+    }
+    lastUpdate = s.lastUpdate || lastUpdate;
     const updating = reply.queued || /updating|testing|reloading|initial build/i.test(s.status || "");
     status.textContent = updating ? "Обновление выполняется…" : /blocked|failed|error|pending/i.test(s.status || "") ? "Требуется внимание" : "Локальный обновлятор";
     detail.textContent = [s.version ? "v" + s.version : "", s.lastCommit || "", s.status || "", s.lastError || ""].filter(Boolean).join(" · ") || "Готов к проверке";
@@ -24,7 +33,7 @@
   async function send(action) {
     if (busy) return;
     busy = true;
-    if (action === "update") { button.disabled = true; status.textContent = "Запрашиваем обновление…"; }
+    if (action === "update") { requestedUpdateAt = lastUpdate; button.disabled = true; status.textContent = "Запрашиваем обновление…"; }
     try {
       const result = await chrome.runtime.sendNativeMessage(host, {action});
       paint(result);
