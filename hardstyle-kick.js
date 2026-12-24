@@ -7,14 +7,14 @@
       this.fast=0;this.slow=0;this.lp=[0,0];this.sub=[0,0];this.attack=[0,0];this.dc=[0,0];
       this.lowA=1-Math.exp(-2*Math.PI*180/rate);
       this.subA=1-Math.exp(-2*Math.PI*28/rate);
-      this.attackA=1-Math.exp(-2*Math.PI*950/rate);
+      this.attackA=1-Math.exp(-2*Math.PI*2100/rate);
       this.dcA=1-Math.exp(-2*Math.PI*22/rate);
-      this.fastUp=1-Math.exp(-1/(rate*.0025));this.fastDown=1-Math.exp(-1/(rate*.027));
+      this.fastUp=1-Math.exp(-1/(rate*.0015));this.fastDown=1-Math.exp(-1/(rate*.018));
       this.slowUp=1-Math.exp(-1/(rate*.055));this.slowDown=1-Math.exp(-1/(rate*.13));
       this.out=[0,0];
       // A finite, non-feedback delay of detected source transients only.
       this.rate=rate;this.clock=0;this.lastHit=-rate;this.armed=true;this.capture=0;this.hitCount=0;
-      this.captureLength=Math.round(rate*.055);this.delay1=Math.round(rate*.10);this.delay2=Math.round(rate*.20);
+      this.captureLength=Math.round(rate*.028);this.delay1=Math.round(rate*.10);this.delay2=Math.round(rate*.20);
       this.ringSize=Math.ceil(rate*.65);this.ring=[new Float32Array(this.ringSize),new Float32Array(this.ringSize)];this.pos=0;this.inactive=true;this.silent=0;
     }
     sample(left,right,intensity){
@@ -41,24 +41,25 @@
         this.lastHit=this.clock;this.hitCount++;this.capture=this.captureLength;this.armed=false;
       }
       const elapsed=this.captureLength-this.capture;
-      const envelope=this.capture>0?Math.min(1,(elapsed+1)/(this.rate*.003))*Math.pow(this.capture/this.captureLength,1.35):0;
+      const envelope=this.capture>0?Math.min(1,(elapsed+1)/(this.rate*.0009))*Math.pow(this.capture/this.captureLength,1.55):0;
       for(let c=0;c<2;c++){
         const x=c===0?left:right,body=this.lp[c]-this.sub[c],click=this.attack[c]-this.lp[c];
         // Saturate and compress only the source kick band; leave its transient dynamic.
         const shaped=.34*Math.tanh(body*10)+.10*Math.tanh(body*28);
         this.dc[c]+=this.dcA*(shaped-this.dc[c]);
         // Steady bass is not the focus: harden the short attack more than its sustain.
-        const kick=body+(shaped-this.dc[c]-body)*(.40+.60*onset);
-        const punch=(kick*(1+1.9*onset)+1.15*onset*click);
+        const transient=Math.max(envelope,onset*.45);
+        const kick=body+(shaped-this.dc[c]-body)*(.18+.65*transient);
+        const punch=kick*(1+1.4*transient)+1.55*transient*click;
         const ring=this.ring[c],echo=ring[this.pos];ring[this.pos]=0;
         if(active&&envelope>0&&hasInput){
           // Copy only the existing hit's short, filtered waveform. No synthesized kick or feedback.
-          const fragment=clamp((shaped-this.dc[c]+.55*click)*envelope,-.48,.48);
+          const fragment=clamp((.72*(shaped-this.dc[c])+1.05*click)*envelope,-.44,.44);
           const a=(this.pos+this.delay1)%this.ringSize,b=(this.pos+this.delay2)%this.ringSize;
-          ring[a]+=fragment*.92;ring[b]+=fragment*.72;
+          ring[a]+=fragment*.88;ring[b]+=fragment*.62;
         }
-        const repeats=active&&hasInput?echo:0;
-        const y=x+i*(punch-body-.10*(x-body))+i*i*repeats;
+        const repeats=active&&hasInput?echo*(1-.65*envelope):0;
+        const y=x+i*(punch-body-.035*(x-body))+i*i*repeats;
         // Soft ceiling leaves normal attacks untouched; no wideband gain pumping.
         const a=Math.abs(y);this.out[c]=i===0?x:a<=.86?y:Math.sign(y)*(.86+.13*Math.tanh((a-.86)/.13));
       }
