@@ -35,11 +35,26 @@ internal static class NativeUpdater {
         if (args.Length < 1 || args[0].TrimEnd('/') != Value(cfg, "origin").TrimEnd('/'))
             throw new InvalidOperationException("Origin not authorized");
         string action = Value(req, "action");
-        if (action != "status" && action != "update") throw new InvalidOperationException("Unknown action");
+        if (action != "status" && action != "update" && action != "reloaded") throw new InvalidOperationException("Unknown action");
         // Host configuration is installed locally. Browser messages cannot supply paths or commands.
         string tools = Path.GetFullPath(Value(cfg, "tools"));
         string statePath = Path.Combine(tools, "state.json");
         string command = Path.Combine(tools, "command.txt");
+        if (action == "reloaded") {
+            var devConfig = ReadJson(Path.Combine(tools, "dev.config.json"));
+            var marker = ReadJson(Path.Combine(Value(devConfig, "devBuildDir"), ".dev-build.json"));
+            var current = ReadJson(statePath);
+            if (Value(req, "builtAt") != Value(marker, "builtAt") ||
+                Value(current, "status") != "updated on disk (reload pending)" ||
+                !Value(current, "lastTest").StartsWith("PASS"))
+                throw new InvalidOperationException("Reload confirmation does not match the verified build");
+            current["status"] = "up to date";
+            current["extensionReload"] = "ok via popup";
+            current["lastError"] = "";
+            File.WriteAllText(statePath, Json.Serialize(current), new UTF8Encoding(false));
+            File.AppendAllText(Path.Combine(tools, "logs", "sync.log"),
+                "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] Extension reload OK via Edge popup." + Environment.NewLine);
+        }
         var state = new Dictionary<string, object>();
         if (File.Exists(statePath)) {
             var raw = ReadJson(statePath);

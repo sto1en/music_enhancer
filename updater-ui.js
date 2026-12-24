@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const host = "ru.sto1en.music_enhancer_updater";
+  const loadedBuildAt = "__ME_BUILD_AT__";
   const status = document.getElementById("updateStatus");
   const detail = document.getElementById("updateDetail");
   const button = document.getElementById("updateNow");
@@ -35,7 +36,12 @@
     busy = true;
     if (action === "update") { requestedUpdateAt = lastUpdate; button.disabled = true; status.textContent = "Запрашиваем обновление…"; }
     try {
-      const result = await chrome.runtime.sendNativeMessage(host, {action});
+      let result = await chrome.runtime.sendNativeMessage(host, {action});
+      if (action === "status" && result?.state?.status === "updated on disk (reload pending)"
+          && loadedBuildAt !== "__ME_BUILD_AT__") {
+        try { result = await chrome.runtime.sendNativeMessage(host, {action:"reloaded", builtAt:loadedBuildAt}); }
+        catch (_) { /* Keep the pending status when confirmation fails. */ }
+      }
       paint(result);
     } catch (_) {
       paint({ok:false,error:"Нет связи с локальным помощником. Запустите установку tools/Install-MusicEnhancerUpdater.cmd."});

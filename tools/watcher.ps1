@@ -97,7 +97,13 @@ function Copy-Build([string]$target) {
     Copy-Item -Path $_.FullName -Destination (Join-Path $target $_.Name) -Recurse -Force
   }
   # dev-only marker
-  '{"dev":true,"commit":"' + (Get-HeadCommit) + '","builtAt":"' + (Get-Date -Format "o") + '"}' | Set-Content -Path (Join-Path $target ".dev-build.json") -Encoding UTF8
+  $builtAt = Get-Date -Format "o"
+  '{"dev":true,"commit":"' + (Get-HeadCommit) + '","builtAt":"' + $builtAt + '"}' | Set-Content -Path (Join-Path $target ".dev-build.json") -Encoding UTF8
+  $updaterUi = Join-Path $target "updater-ui.js"
+  if (Test-Path $updaterUi) {
+    $script = Get-Content $updaterUi -Raw
+    $script.Replace("__ME_BUILD_AT__", $builtAt) | Set-Content -Path $updaterUi -Encoding UTF8
+  }
   $manifestPath = Join-Path $target "manifest.json"
   $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
   if ($manifest.permissions -notcontains "alarms") { $manifest.permissions += "alarms" }
