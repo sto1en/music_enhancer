@@ -12,6 +12,10 @@
       this.fastUp=1-Math.exp(-1/(rate*.0025));this.fastDown=1-Math.exp(-1/(rate*.027));
       this.slowUp=1-Math.exp(-1/(rate*.055));this.slowDown=1-Math.exp(-1/(rate*.13));
       this.out=[0,0];
+      // A finite, non-feedback delay of detected source transients only.
+      this.rate=rate;this.clock=0;this.lastHit=-rate;this.armed=true;this.capture=0;this.hitCount=0;
+      this.captureLength=Math.round(rate*.055);this.delay1=Math.round(rate*.10);this.delay2=Math.round(rate*.20);
+      this.ringSize=Math.ceil(rate*.65);this.ring=[new Float32Array(this.ringSize),new Float32Array(this.ringSize)];this.pos=0;this.inactive=true;this.silent=0;
     }
     sample(left,right,intensity){
       const i=clamp(Number.isFinite(intensity)?intensity:0,0,1);
@@ -23,16 +27,42 @@
       this.fast+=(detected-this.fast)*(detected>this.fast?this.fastUp:this.fastDown);
       this.slow+=(detected-this.slow)*(detected>this.slow?this.slowUp:this.slowDown);
       const onset=clamp((this.fast-1.10*this.slow)/(.012+.85*this.slow),0,1)*clamp((this.fast-.003)/.012,0,1);
+      const hasInput=Math.max(Math.abs(left),Math.abs(right))>1e-6;
+      this.silent=hasInput?0:this.silent+1;
+      const active=i>0&&this.silent<this.rate*.025;
+      if(!active&&!this.inactive){for(const b of this.ring)b.fill(0);this.capture=0;this.armed=true;this.lastHit=-this.rate;}
+      this.inactive=!active;
+      if(onset<.19)this.armed=true;
+      if(active&&hasInput&&this.armed&&onset>.42&&this.fast>.007&&this.clock-this.lastHit>this.rate*.085){
+        const interval=(this.clock-this.lastHit)/this.rate;
+        // Adapt spacing to actual detected attacks, never a free-running beat clock.
+        const spacing=interval>=.25&&interval<=.75?clamp(interval/3,.075,.19):.10;
+        this.delay1=Math.round(this.rate*spacing);this.delay2=2*this.delay1;
+        this.lastHit=this.clock;this.hitCount++;this.capture=this.captureLength;this.armed=false;
+      }
+      const elapsed=this.captureLength-this.capture;
+      const envelope=this.capture>0?Math.min(1,(elapsed+1)/(this.rate*.003))*Math.pow(this.capture/this.captureLength,1.35):0;
       for(let c=0;c<2;c++){
         const x=c===0?left:right,body=this.lp[c]-this.sub[c],click=this.attack[c]-this.lp[c];
         // Saturate and compress only the source kick band; leave its transient dynamic.
         const shaped=.34*Math.tanh(body*10)+.10*Math.tanh(body*28);
         this.dc[c]+=this.dcA*(shaped-this.dc[c]);
-        const kick=(shaped-this.dc[c])*(1+1.30*onset);
-        const y=x+i*(kick-body+.65*onset*click-.08*(x-body));
+        // Steady bass is not the focus: harden the short attack more than its sustain.
+        const kick=body+(shaped-this.dc[c]-body)*(.40+.60*onset);
+        const punch=(kick*(1+1.9*onset)+1.15*onset*click);
+        const ring=this.ring[c],echo=ring[this.pos];ring[this.pos]=0;
+        if(active&&envelope>0&&hasInput){
+          // Copy only the existing hit's short, filtered waveform. No synthesized kick or feedback.
+          const fragment=clamp((shaped-this.dc[c]+.55*click)*envelope,-.48,.48);
+          const a=(this.pos+this.delay1)%this.ringSize,b=(this.pos+this.delay2)%this.ringSize;
+          ring[a]+=fragment*.92;ring[b]+=fragment*.72;
+        }
+        const repeats=active&&hasInput?echo:0;
+        const y=x+i*(punch-body-.10*(x-body))+i*i*repeats;
         // Soft ceiling leaves normal attacks untouched; no wideband gain pumping.
         const a=Math.abs(y);this.out[c]=i===0?x:a<=.86?y:Math.sign(y)*(.86+.13*Math.tanh((a-.86)/.13));
       }
+      if(this.capture>0)this.capture--;this.pos=(this.pos+1)%this.ringSize;this.clock++;
       return this.out;
     }
   }
@@ -40,7 +70,7 @@
   if(typeof registerProcessor==="function"){
     class KickProcessor extends AudioWorkletProcessor {
       static get parameterDescriptors(){return [{name:"intensity",defaultValue:0,minValue:0,maxValue:1,automationRate:"k-rate"}]}
-      constructor(){super();this.kick=new HardstyleKick(sampleRate)}
+      constructor(){super();this.kick=new HardstyleKick(sampleRate);this.reportAt=0}
       process(inputs,outputs,parameters){
         const src=inputs[0],dst=outputs[0];if(!dst?.length)return true;
         const l=src?.[0],r=src?.[1]||l,i=parameters.intensity[0];
@@ -48,6 +78,7 @@
           const a=this.kick.sample(l?.[n]||0,r?.[n]||0,i);
           dst[0][n]=a[0];if(dst[1])dst[1][n]=a[1];
         }
+        if(this.port&&this.kick.clock>=this.reportAt){this.reportAt=this.kick.clock+Math.round(sampleRate*.5);this.port.postMessage({hits:this.kick.hitCount})}
         return true;
       }
     }

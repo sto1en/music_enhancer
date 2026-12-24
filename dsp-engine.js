@@ -70,8 +70,8 @@
     const normalIn=gain(1),hardIn=gain(0),kickBand=gain(0),kickHP=filter("highpass",30),kickLP=filter("lowpass",180),kickDrive=ctx.createWaveShaper();kickDrive.oversample="4x";kickDrive.curve=curve(.95);
     input.connect(normalIn);normalIn.connect(pre);
     input.connect(kickHP);kickHP.connect(kickLP);kickLP.connect(kickDrive);kickDrive.connect(kickBand);kickBand.connect(pre);
-    let hardNode=null,hardBroken=false;
-    try{if(typeof AudioWorkletNode==="function"){hardNode=new AudioWorkletNode(ctx,"me-hardstyle-kick",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit"});input.connect(hardNode);hardNode.connect(hardIn);hardIn.connect(pre);hardNode.onprocessorerror=()=>{hardBroken=true;if(!disposed)tune()}}}catch{hardNode=null}
+    let hardNode=null,hardBroken=false,kickHits=null;
+    try{if(typeof AudioWorkletNode==="function"){hardNode=new AudioWorkletNode(ctx,"me-hardstyle-kick",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit"});input.connect(hardNode);hardNode.connect(hardIn);hardIn.connect(pre);if(hardNode.port)hardNode.port.onmessage=e=>{if(Number.isFinite(e.data?.hits))kickHits=e.data.hits};hardNode.onprocessorerror=()=>{hardBroken=true;if(!disposed)tune()}}}catch{hardNode=null}
     pre.connect(hp);hp.connect(low);low.connect(mid);mid.connect(high);high.connect(lp);lp.connect(drive);drive.connect(comp);
     comp.connect(direct);direct.connect(pan);comp.connect(rev);rev.connect(wet);wet.connect(pan);
     noiseFilter.connect(noiseGain);noiseGain.connect(pan);
@@ -155,7 +155,7 @@
       }
       let bassDeltaDb=null;
       if(config.effect==="bass"&&audible){const a=bassRatio(input,inSpectrum),b=bassRatio(output,outSpectrum);if(a!==null&&b!==null)bassDeltaDb=b-a}
-      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,kickRoute:params.kick?(hardNode&&!hardBroken?"worklet":"native"):null,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
+      return {spectrum:spectrum(),context:ctx.state,tabVolume:config.tabVolume,masterGain:master.gain.value,effect:config.effect,kickRoute:params.kick?(hardNode&&!hardBroken?"worklet":"native"):null,kickHits:params.kick&&hardNode&&!hardBroken?kickHits:null,bassDeltaDb,bassShelfDb:config.effect==="bass"?params.low:null,style:config.effect==="lofi"?style:null,eqEnabled:config.eqEnabled,bypass:params.bypass&&!(config.eqEnabled&&config.eqBands.some(v=>v!==0)),input:lastInput,output:lastOutput,hasSignal:audible,outputSignal:lastOutput.rms>0.00005,noiseActive,revision:appliedRevision};
     }
     function dispose(){
       if(disposed)return;disposed=true;
