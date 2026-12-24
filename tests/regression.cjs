@@ -78,6 +78,11 @@ const run=async()=>{
    storageListener({[S.KEY]:{newValue:{effect:"slowed"}}},"local");assert.equal(sent.at(-1).config.effect,"slowed");
    heartbeat();assert.equal(sent.at(-1).config.effect,"slowed");
  });
+ await check("Bridge ignores delayed initial read and duplicate injection",()=>{
+   storageListener({[S.KEY]:{newValue:{effect:"bass"}}},"local");
+   callback({[S.KEY]:{effect:"slowed"}});assert.equal(sent.at(-1).config.effect,"bass");
+   const before=sent.length;load(bridge,"bridge.js");assert.equal(sent.length,before);
+ });
  await check("Bridge forwards actual MAIN report separately from settings",()=>{
    vm.runInContext('bridgeMessage({source:window,data:{type:"YM_V5_RATE_STATUS",status:{version:"5.0.1",actual:.8,requested:.8}}})',bridge);
    assert.equal(reported.at(-1).status.actual,.8);
@@ -107,7 +112,7 @@ const run=async()=>{
  }},scripting:{executeScript:async o=>{
    if(o.files){installed=true;injects++;return [{}]}
    return [{result:legacy?{oldHook:true}:installed?{status:{version:"5.0.1",effect:o.args[0].effect,actual:o.args[0].effect==="nightcore"?1.3:.8,requested:o.args[0].effect==="nightcore"?1.3:.8,playing:true,mediaCount:1}}:{oldHook:false}}]
- }},offscreen:{createDocument:async()=>{doc=true},closeDocument:async()=>{doc=false;captured=null}},tabs:{get:async id=>({id,url:id===99?"edge://settings/":"https://music.yandex.ru/"}),onRemoved:{addListener:f=>onRemoved=f},onUpdated:{addListener:f=>onUpdated=f}},storage:{local:{get:async()=>({[S.KEY]:stored})},onChanged:{addListener:f=>onChanged=f}},tabCapture:{getCapturedTabs:async()=>[],getMediaStreamId:async()=> "token"}},importScripts:()=>{}});
+ }},offscreen:{createDocument:async()=>{doc=true},closeDocument:async()=>{doc=false;captured=null}},tabs:{get:async id=>({id,url:id===99?"edge://settings/":"https://music.yandex.ru/"}),onRemoved:{addListener:f=>onRemoved=f},onUpdated:{addListener:f=>onUpdated=f}},storage:{local:{get:async()=>({[S.KEY]:stored}),set:async data=>{stored=data[S.KEY];onChanged({[S.KEY]:{newValue:stored}},"local")}},onChanged:{addListener:f=>onChanged=f}},tabCapture:{getCapturedTabs:async()=>[],getMediaStreamId:async()=> "token"}},importScripts:()=>{}});
  load(cw,"service-worker.js");
  const ask=(type,data={},page="popup.html")=>new Promise(resolve=>message({target:"YM_WORKER",type,...data},{id:"ext",url:url(page)},resolve));
  await check("Worker rejects capture from Studio and restricted tab",async()=>{assert.equal((await ask("START",{tabId:1},"studio.html")).ok,false);assert.equal((await ask("START",{tabId:99})).ok,false);assert.equal(starts,0)});
@@ -126,6 +131,35 @@ const run=async()=>{
  await check("Unrelated tab closure does not stop capture",async()=>{onRemoved(77);await new Promise(r=>setTimeout(r,5));assert.equal(stops,0)});
  await check("Settings update through worker without restarting capture",async()=>{stored={effect:"lofi"};onChanged({[S.KEY]:{newValue:stored}},"local");await new Promise(r=>setTimeout(r,5));assert.equal(configs,1);assert.equal(starts,1);assert.equal((await ask("STATUS")).status.effect,"lofi")});
  await check("Captured tab navigation away releases capture",async()=>{onUpdated(1,{url:"edge://settings/"});await new Promise(r=>setTimeout(r,5));assert.equal(doc,false);assert.equal(stops,1)});
+ await check("Serialized settings patches preserve preset and other controls across popup and studio",async()=>{
+   stored={effect:"slowed",tabVolume:1};
+   const replies=await Promise.all([ask("SETTINGS_PATCH",{patch:{effect:"bass"}}),ask("SETTINGS_PATCH",{patch:{tabVolume:1.35}},"studio.html"),ask("SETTINGS_PATCH",{patch:{effect:"nightcore"}})]);
+   assert.ok(replies.every(r=>r.ok));assert.equal(stored.effect,"nightcore");assert.equal(stored.tabVolume,1.35);
+   const result=await ask("SETTINGS_PATCH",{patch:{intensity:.4,unexpected:1}});assert.equal(result.settings.effect,"nightcore");assert.equal(stored.intensity,.4);assert.equal(stored.unexpected,undefined);
+ });
+ await check("Popup keeps selected preset across a delayed initial read and stale storage event",async()=>{
+   let initialResolve, listener, saved={effect:"slowed",tabVolume:1}, reads=0;
+   const node=()=>({value:"",hidden:false,disabled:false,checked:false,textContent:"",active:false,
+     classList:{toggle(name,active){this.owner.active=active}},setAttribute(){},addEventListener(name,fn){this[name]=fn}});
+   const create=()=>{const el=node();el.classList.owner=el;return el};
+   const elements=new Map(),buttons=["slowed","bass","nightcore"].map(effect=>Object.assign(create(),{dataset:{effect}}));
+   const absent=new Set(["customPresets","extraBass","extraReverb","extraSpatial","eqBands","eqEnabled","eqReset","visualPanel","spectrumCanvas"]);
+   const document={body:{classList:{contains:()=>false}},getElementById:id=>{if(absent.has(id))return null;if(!elements.has(id))elements.set(id,create());return elements.get(id)},querySelectorAll:s=>s==="[data-effect]"?buttons:[]};
+   const ui=sandbox({document,fetch:async()=>({ok:false}),setInterval:()=>1,
+     chrome:{runtime:{getManifest:()=>({version:"5.1.2"}),getURL:p=>p,sendMessage:async msg=>{
+       if(msg.type==="SETTINGS_PATCH"){saved=S.normalize({...saved,...msg.patch});return {ok:true,settings:saved}}
+       return {ok:true,status:{state:"idle",tabId:null}};
+     }},tabs:{query:async()=>[{id:1,url:"https://example.com/"}]},storage:{local:{get:()=>++reads===1?new Promise(r=>{initialResolve=r}):Promise.resolve({[S.KEY]:saved})},onChanged:{addListener:fn=>listener=fn}}}});
+   load(ui,"ui.js");
+   buttons[1].click();buttons[2].click();
+   assert.equal(buttons[2].active,true);
+   initialResolve({[S.KEY]:{effect:"slowed"}});
+   await new Promise(r=>setTimeout(r,10));
+   assert.equal(saved.effect,"nightcore");assert.equal(buttons[2].active,true);
+   listener({[S.KEY]:{newValue:{effect:"slowed"}}},"local");
+   await new Promise(r=>setTimeout(r,10));
+   assert.equal(buttons[2].active,true);
+ });
  console.log("Total:",count,"passed. Mock integration tests; not a real Edge audio render.");
 };
 run().catch(()=>process.exitCode=1);

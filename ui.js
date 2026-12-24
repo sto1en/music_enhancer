@@ -3,7 +3,7 @@
  const {KEY,normalize,PROFILES,isMusic,playback}=YMSettings;
  const $=id=>document.getElementById(id);
  const studio=document.body.classList.contains("studio");
- let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,rateStatus=null,rateFailure="";
+ let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,settingsRead=0,rateStatus=null,rateFailure="";
  const help={
    hardstyle:"Плотный бас, насыщение и компрессия исходного трека. Без наложения чужого бита.",
    phonk:"Глубокий бас и характерное насыщение исходного звука.",
@@ -82,12 +82,22 @@
    $("orbit").value=settings.orbitPeriod;$("orbitValue").value=settings.orbitPeriod+" с";
    $("manualRate").value=settings.manualRate;$("manualValue").value=settings.manualRate.toFixed(2)+"×";$("manualPitch").checked=settings.manualPitch;
  }
+ // Read the current stored value, not the potentially outdated event payload.
+ async function refreshSettings(){
+   const read=++settingsRead;
+   const data=await chrome.storage.local.get(KEY);
+   if(read!==settingsRead||pendingWrites)return;
+   settings=normalize(data[KEY]);paintSettings();
+ }
  function save(patch){
-   settings=normalize({...settings,...patch});paintSettings();
-   const snapshot={...settings};pendingWrites++;writeQueue=writeQueue.catch(()=>{}).then(async()=>{
-     await chrome.storage.local.set({[KEY]:snapshot});
-     if(patch.effect!==undefined||patch.manualRate!==undefined||patch.manualPitch!==undefined)await syncRate();
-   }).catch(e=>{failure=e.message;paintStatus()}).finally(()=>pendingWrites--);
+   settingsRead++;pendingWrites++;settings=normalize({...settings,...patch});failure="";paintSettings();
+   // Dispatch immediately: a popup may close while a previous command is queued.
+   // The worker serializes patches against the latest stored configuration.
+   const write=request("SETTINGS_PATCH",{patch,tabId:studio?null:(target??status.tabId)})
+     .then(r=>{if(!r?.ok)throw Error(r?.error||"Не удалось сохранить настройки");})
+     .catch(e=>{failure=e.message;paintStatus()})
+     .finally(async()=>{pendingWrites--;if(!pendingWrites){try{await refreshSettings()}catch(e){failure=e.message;paintStatus()}void poll()}});
+   writeQueue=Promise.all([writeQueue,write]).then(()=>{});
  }
  function meter(id,label,signal){
    const db=signal?.db;$(label).textContent=Number.isFinite(db)?db<=-120?"—∞ dB":db.toFixed(1)+" dB":"—";
@@ -159,9 +169,9 @@
    finally{busy=false;paintStatus();void poll()}
  };
  $("stop").onclick=async()=>{if(busy)return;busy=true;failure="";paintStatus();try{const r=await request("STOP");if(!r?.ok)throw Error(r?.error||"Ошибка отключения");status=r.status}catch(e){failure=e.message}finally{busy=false;paintStatus();void poll()}};
- chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[KEY]&&!pendingWrites){settings=normalize(changes[KEY].newValue);paintSettings()}});
+ chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[KEY]&&!pendingWrites)void refreshSettings().catch(e=>{failure=e.message;paintStatus()})});
  (async()=>{
-   try{const d=await chrome.storage.local.get(KEY);settings=normalize(d[KEY]);if(!studio){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(isMusic(tab?.url))target=tab.id;}}
+   try{await refreshSettings();if(!studio){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(isMusic(tab?.url))target=tab.id;}}
    catch(e){failure=e.message}
    paintSettings();paintStatus();await poll();void syncRate();setInterval(poll,650);
  })();

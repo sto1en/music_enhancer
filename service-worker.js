@@ -98,6 +98,15 @@ async function syncRate(tabId){
  const result=results.find(r=>r.result?.oldHook)?.result;
  return {ok:false,error:result?.oldHook?"Обновите вкладку Ctrl+Shift+R: в ней остался старый обработчик.":"Обработчик скорости не подключён."};
 }
+async function patchSettings(patch){
+ if(!patch||typeof patch!=="object"||Array.isArray(patch))throw Error("Некорректные настройки");
+ const keys=Object.keys(YMSettings.DEFAULTS);
+ const clean=Object.fromEntries(keys.filter(k=>Object.hasOwn(patch,k)).map(k=>[k,patch[k]]));
+ const current=normalize((await chrome.storage.local.get(KEY))[KEY]);
+ const settings=normalize({...current,...clean});
+ await chrome.storage.local.set({[KEY]:settings});
+ return {ok:true,settings};
+}
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
  if(msg?.target!=="YM_WORKER"||sender.id!==chrome.runtime.id)return false;
  if(msg.type==="RATE_REPORT"){
@@ -107,6 +116,11 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
  if(![chrome.runtime.getURL("popup.html"),chrome.runtime.getURL("studio.html")].includes(sender.url))return false;
  let promise;
  if(msg.type==="STATUS")promise=status().then(status=>({ok:true,status,rate:getRate(msg.tabId??status.tabId)}));
+ else if(msg.type==="SETTINGS_PATCH"){
+   promise=serialize(()=>patchSettings(msg.patch));
+   // Save first, then synchronize only settings that affect the native player rate.
+   if(Number.isInteger(msg.tabId)&&["effect","manualRate","manualPitch"].some(k=>Object.hasOwn(msg.patch||{},k)))void promise.then(()=>serialize(()=>syncRate(msg.tabId))).catch(()=>{});
+ }
  else if(msg.type==="RATE_SYNC")promise=serialize(()=>syncRate(msg.tabId));
  else if(msg.type==="START"&&sender.url===chrome.runtime.getURL("popup.html"))promise=serialize(()=>start(msg.tabId));
  else if(msg.type==="STOP")promise=serialize(stop);
