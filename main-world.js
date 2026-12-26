@@ -24,20 +24,29 @@
     try{if(pitchDesc?.set)pitchDesc.set.call(el,value);else if(el[key]!==value)el[key]=value}catch{}
   }
   function readPitch(el){try{return pitchKey?el[pitchKey]:el.preservesPitch??el.webkitPreservesPitch??el.mozPreservesPitch??null}catch{return null}}
+  function nativeValue(descriptor,el){
+    try{const value=descriptor?.get?.call(el);return typeof value==="number"&&Number.isFinite(value)?value:null}catch{return null}
+  }
+  function remember(el){
+    if(!remembered.has(el))remembered.set(el,{rate:nativeValue(rate,el),defaultRate:nativeValue(def,el),pitch:readPitch(el)});
+  }
   function apply(el){
     if(!ready||!rate?.set||!rate?.get)return;
     const target=desired();
     if(target.managed){
-      if(!remembered.has(el))remembered.set(el,{pitch:readPitch(el)});
+      remember(el);
       // Same independent native playbackRate and pitch path as working v4.10.1.
       // Set pitch separately: an unsupported defaultPlaybackRate must not abort it.
       pitch(el,target.pitch);
       try{if(rate.get.call(el)!==target.rate)rate.set.call(el,target.rate)}catch{}
     }else if(remembered.has(el)){
       const prev=remembered.get(el);remembered.delete(el);
-      try{rate.set.call(el,1)}catch{}
-      try{if(def?.set)def.set.call(el,1)}catch{}
-      pitch(el,prev.pitch??true);
+      // Release exactly the native values saved before taking control. A site may
+      // already use a non-1x rate, and writing defaultPlaybackRate may also
+      // modify playbackRate, so restore the current rate last.
+      try{if(def?.set&&prev.defaultRate!==null&&nativeValue(def,el)!==prev.defaultRate)def.set.call(el,prev.defaultRate)}catch{}
+      try{if(prev.rate!==null&&nativeValue(rate,el)!==prev.rate)rate.set.call(el,prev.rate)}catch{}
+      if(typeof prev.pitch==="boolean")pitch(el,prev.pitch);
     }
   }
   function patch(name,descriptor){try{Object.defineProperty(proto,name,descriptor)}catch{}}
@@ -48,10 +57,13 @@
   }});
   if(def?.get&&def?.set)patch("defaultPlaybackRate",{...def,set(v){
     track(this);const t=desired();
+    if(ready&&t.managed)remember(this);
     try{return def.set.call(this,ready&&t.managed?t.rate:v)}finally{if(ready&&t.managed)apply(this)}
   }});
   if(pitchKey&&pitchDesc?.set)patch(pitchKey,{...pitchDesc,set(v){
-    track(this);const t=desired();return pitchDesc.set.call(this,ready&&t.managed?t.pitch:v)
+    track(this);const t=desired();
+    if(ready&&t.managed)remember(this);
+    return pitchDesc.set.call(this,ready&&t.managed?t.pitch:v)
   }});
   proto.play=function(...args){
     try{track(this);apply(this)}catch{}
