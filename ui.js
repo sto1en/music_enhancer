@@ -3,7 +3,7 @@
  const {KEY,normalize,PROFILES,isMusic,playback}=YMSettings;
  const $=id=>document.getElementById(id);
  const studio=document.body.classList.contains("studio");
- let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,rateStatus=null,rateFailure="";
+ let settings=normalize(),status={state:"idle"},target=null,busy=false,polling=false,failure="",writeQueue=Promise.resolve(),pendingWrites=0,captureGeneration=0,rateStatus=null,rateFailure="";
  const help={
    off:"Оригинальный звук, без фильтров.",nightcore:"Ускорение и повышение голоса нативным движком Edge; захват не требуется.",
    slowed:"Замедление и понижение голоса + пространственный ревербератор.",lofi:"Мягкие частоты, тёплая текстура и регулируемый фон. Без шума в Study Beats.",
@@ -41,8 +41,8 @@
    $("dot").className="dot "+(status.state==="active"||status.state==="bypass"?"active":status.state==="error"?"error":status.state==="idle"?"":"waiting");
    const connected=status.tabId!=null,other=connected&&target!=null&&status.tabId!==target;
    if(studio)$("start").disabled=true;
-   else $("start").disabled=busy||!target||connected;
-   $("stop").disabled=busy||(!connected&&status.state!=="error");
+   else $("start").disabled=busy||!target||connected||status.needsStop===true;
+   $("stop").disabled=busy||(!connected&&status.state!=="error"&&!status.needsStop);
    const d=status.diagnostics;
    $("detail").textContent=failure||status.error||(other?"Захватывается другая вкладка. Остановите её перед подключением.":status.state==="idle"?(studio?"Для запуска откройте значок расширения на нужной вкладке.":target?"Запустите трек и подключите DSP.":"Откройте обычную веб-страницу."):(status.message||"")+(d?.style?" · "+({study:"Study Beats",vinyl:"Dusty Vinyl",rainy:"Rainy Night"}[d.style]||d.style):""));
    if(d && d.effect!==settings.effect) $("detail").textContent += " · ВНИМАНИЕ: DSP получил другой пресет: "+d.effect;
@@ -66,9 +66,9 @@
    paintStatus();
  }
  async function poll(){
-   if(polling||busy)return;polling=true;
-   try{const r=await request("STATUS",{tabId:target??status.tabId});if(r?.status){status=r.status;rateStatus=r.rate||null;if(rateStatus)rateFailure="";}else if(!r?.ok)status={state:"error",error:r?.error||"Нет ответа от фонового процесса"}}
-   catch(e){status={state:"error",error:e.message}}
+   if(polling||busy)return;polling=true;const generation=captureGeneration;
+   try{const r=await request("STATUS",{tabId:target??status.tabId});if(generation!==captureGeneration)return;if(r?.status){status=r.status;rateStatus=r.rate||null;if(rateStatus)rateFailure="";}else if(!r?.ok)status={...status,state:"error",needsStop:true,error:r?.error||"Нет ответа от фонового процесса"}}
+   catch(e){if(generation===captureGeneration)status={...status,state:"error",needsStop:true,error:e.message}}
    finally{polling=false;paintStatus()}
  }
  for(const b of buttons)b.addEventListener("click",()=>save({effect:b.dataset.effect}));
@@ -79,12 +79,12 @@
  $("lofiStyle").onchange=()=>save({lofiStyle:$("lofiStyle").value});$("manualPitch").onchange=()=>save({manualPitch:$("manualPitch").checked});
  $("studio")?.addEventListener("click",()=>chrome.runtime.openOptionsPage());
  $("start").onclick=async()=>{
-   if(studio||busy||target==null)return;busy=true;failure="";paintStatus();
+   if(studio||busy||target==null||status.needsStop)return;busy=true;captureGeneration++;failure="";paintStatus();
    try{await writeQueue;const r=await request("START",{tabId:target});if(r?.status)status=r.status;if(!r?.ok)throw Error(r?.error||"Не удалось подключиться")}
-   catch(e){failure=e.message;status={state:"error",error:e.message,tabId:null}}
+   catch(e){failure=e.message;status={...status,state:"error",error:e.message}}
    finally{busy=false;paintStatus();void poll()}
  };
- $("stop").onclick=async()=>{if(busy)return;busy=true;failure="";paintStatus();try{const r=await request("STOP");if(!r?.ok)throw Error(r?.error||"Ошибка отключения");status=r.status}catch(e){failure=e.message}finally{busy=false;paintStatus();void poll()}};
+ $("stop").onclick=async()=>{if(busy)return;busy=true;captureGeneration++;failure="";paintStatus();try{const r=await request("STOP");if(r?.status)status=r.status;if(!r?.ok)throw Error(r?.error||"Ошибка отключения")}catch(e){failure=e.message;status={...status,state:"error",needsStop:true,error:e.message}}finally{busy=false;paintStatus();void poll()}};
  chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes[KEY]&&!pendingWrites){settings=normalize(changes[KEY].newValue);paintSettings()}});
  (async()=>{
    try{const d=await chrome.storage.local.get(KEY);settings=normalize(d[KEY]);if(!studio){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(isMusic(tab?.url))target=tab.id;}}
